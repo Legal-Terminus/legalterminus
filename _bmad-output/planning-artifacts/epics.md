@@ -8419,3 +8419,42 @@ Decisions by the owner on 28 Nov: managers audit too; Master Sheet From/To = Cre
   `gst-return-filing.spec.ts` (date required), `matter-payments-docs.spec.ts` (#367, `.rar`),
   `master-sheet.spec.ts` (CSV of the rows on screen).
   User-visible: yes (matter page, Master Sheet and reports, Documents).
+
+### The firm publishes website content without a release (2026-11-30) 🔄 In review
+
+Asked by the firm: create blog posts and edit page text regularly, straight to the live
+site. Decided by the owner on 30 Nov: no approval; QA and production in one run; blog and
+page components in scope.
+- New workflow **Deploy website content** (`deploy-website-content.yml`, manual, `main`
+  only): job `check` refuses unless every shipped website change since the last release
+  tag is under `CONTENT_PATHS`; job `qa` builds and deploys `Frontend/` to QA; job
+  `website` rebuilds with the live settings and deploys to legalterminus.com in the new
+  GitHub Environment `website` (no reviewers, `main` only). API, Portal and apps are not
+  touched.
+- Infrastructure: environment `website` created; workload identity condition on
+  `github-provider` extended with `environment=='website' && ref=='refs/heads/main'`.
+- Docs: `docs/website-content.md` (the firm's how-to and the developer rules),
+  `docs/delivery.md`, `architecture.md` (Delivery).
+- Tested: the path check against `v1.6.0-lt.20`, `lt.25` (refuses: `src/utils`,
+  `firebase.json`, app-link files) and `lt.29` (passes).
+- Automatic: the pipeline runs by itself on a merge to `main` that touches content; when
+  website code is waiting for a release it skips the deploy quietly (a manual run fails).
+- Skill `publish-website-content` (`.claude/skills/`): the firm's staff ask Claude to
+  publish a post or change text; it edits the content files, checks them, shows a
+  preview, merges, watches the deploy and confirms the live page
+  (`scripts/check-live.mjs`).
+- Overwrite protection: **Content guard** (`content-guard.yml`, every PR,
+  `Frontend/scripts/check-content.mjs`) refuses a PR that removes a published post or
+  picture (label `remove-content` to allow) or half-adds one; `deploy-production.yml`
+  refuses to deploy the website from a commit older than content on `main`
+  (`allow_content_rollback` to override).
+- Blog SEO: all 73 posts are now in `sitemap.xml` (148 urls, was 75) with their own
+  dates, are prerendered, and have their own title, description and `og:image`
+  (`SeoHead`, from `blogData.js`). Before, every post had the site-wide default title.
+- Tested: full build, 152 routes prerendered, post snapshot has its title, canonical and
+  text; check-content refuses a dropped post and a half-added post, and allows the drop
+  with the label.
+- Open: make "Website content kept" a required check in ruleset `main` after merge.
+  The proper editor (blog in the Portal, Publish button) is the follow-up.
+  User-visible: yes. Blog posts have their own titles and previews in search results
+  and shared links; the firm has a new publishing path.

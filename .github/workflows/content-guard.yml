@@ -1,0 +1,38 @@
+# CONTENT GUARD (2026-11-30, docs/website-content.md).
+#
+# On every pull request to main: the blog's content files are consistent (no post
+# without text or picture, no duplicate slug) and NOTHING the firm published has been
+# removed. That second check is what stops a developer's branch, merged after the firm
+# published, from dropping posts, typically by resolving a conflict in blogData.js or
+# blogContent.js with its own older copy. Intended removals: add the label
+# `remove-content` to the pull request.
+#
+# Runs on every PR (no path filter) so it can be a required check.
+name: Content guard
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  content:
+    name: Website content kept
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+
+      # The check imports only the data files: no npm ci needed.
+      - name: Check the blog and what this PR removes
+        env:
+          ALLOW_CONTENT_REMOVAL: ${{ contains(github.event.pull_request.labels.*.name, 'remove-content') && '1' || '0' }}
+        run: node Frontend/scripts/check-content.mjs --base "origin/${{ github.base_ref }}"

@@ -1925,6 +1925,27 @@ and waits for its required reviewers. Before this, every push to `main` deployed
 to production from a workflow named "Deploy to QA". Unfinished work is merged
 switched off. The full procedure is `docs/delivery.md`.
 
+**Website content bypass (2026-11-30).** `deploy-website-content.yml` (manual, `main`
+only) deploys `Frontend/` alone to QA, then to production in the GitHub Environment
+`website`, which has no reviewers — the firm publishes blog posts and page copy
+without a release. Safety is a path check, not a person: the run refuses if anything
+shipped with the website other than `CONTENT_PATHS` (`src/data`, `src/Components`,
+`src/Pages`, `src/assets`, `public/blog-images`, `public/blog-content`) differs from
+the last `v*-lt.*` tag. The workload identity condition accepts `website` only from
+`refs/heads/main`. Consequence: a component merged to `main` can go live before the
+next tag, so rule 2 of `docs/delivery.md` covers content folders too. How-to and
+rules: `docs/website-content.md`.
+
+The pipeline also runs by itself on a merge to `main` touching content; when code is
+pending it skips the deploy (a manual run fails). Overwrite protection:
+`content-guard.yml` runs `Frontend/scripts/check-content.mjs --base origin/main` on every
+PR (refuses removed posts/pictures unless labelled `remove-content`, and half-added
+posts); `deploy-production.yml` refuses a Frontend deploy from a commit with newer
+content on `main` (`allow_content_rollback` overrides). Blog SEO: `blogData.js` is the
+single source. `scripts/blog-routes.mjs` feeds the sitemap and the prerender, and
+`SeoHead` derives `/blog/<slug>` title, description and `og:image` from it. The skill
+`.claude/skills/publish-website-content` drives the whole flow for non-technical staff.
+
 ## The price catalogue (E24-S01)
 
 What each website plan costs is owned by the server. `pricingCatalog/{productKey}`

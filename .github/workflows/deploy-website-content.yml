@@ -1,0 +1,247 @@
+# WEBSITE CONTENT → QA AND PRODUCTION, NO APPROVAL (2026-11-30).
+#
+#   Runs by itself when a merge to main changes content, or by hand:
+#   Actions → "Deploy website content" → Run workflow (from main)
+#     1. check   — refuses unless every change to the website since the last
+#                  release tag is CONTENT (the paths in CONTENT_PATHS below)
+#     2. qa      — builds the website and deploys it to https://legal-terminus-qa.web.app
+#     3. website — builds it again with the live settings and deploys it to
+#                  https://legalterminus.com
+#
+# Only the website (Frontend/) moves. The API, the Portal and the apps are not
+# touched, so this cannot ship unreleased app code; that still needs a release tag
+# and its approval (deploy-production.yml, docs/delivery.md).
+#
+# The firm asked to publish blog posts and page copy without waiting for a release.
+# The `website` environment has no required reviewers on purpose; the safety is the
+# path check in job 1, not a person. Read docs/website-content.md before widening
+# CONTENT_PATHS: anything listed there reaches production without review.
+name: Deploy website content
+
+on:
+  # A merge that touches content. Keep this list equal to CONTENT_PATHS below.
+  push:
+    branches: [main]
+    paths:
+      - 'Frontend/src/data/**'
+      - 'Frontend/src/Components/**'
+      - 'Frontend/src/Pages/**'
+      - 'Frontend/src/assets/**'
+      - 'Frontend/public/blog-images/**'
+      - 'Frontend/public/blog-content/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-website-content
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Space-separated pathspecs. Everything else under Frontend/ (App.jsx and the
+  # routes, utils, theme, scripts, package.json, vite config) is app code.
+  CONTENT_PATHS: >-
+    Frontend/src/data/
+    Frontend/src/Components/
+    Frontend/src/Pages/
+    Frontend/src/assets/
+    Frontend/public/blog-images/
+    Frontend/public/blog-content/
+  # Never built into the site, so a change there does not block a content deploy.
+  NOT_SHIPPED_PATHS: >-
+    Frontend/tests/
+    Frontend/README.md
+  # Outside Frontend/ but part of what this deploys: hosting rules and headers,
+  # and the QA app-link files. A change here needs a normal release.
+  ALSO_SHIPPED_PATHS: >-
+    firebase.json
+    firebase.qa.json
+    MobileApp/environments.json
+    MobileApp/scripts/app-links.mjs
+
+jobs:
+  check:
+    name: Only content changed
+    runs-on: ubuntu-24.04
+    # ok=false → the deploy jobs are skipped. On a merge that is a quiet skip (a
+    # developer's component change waits for the release); a manual run fails.
+    outputs:
+      ok: ${{ steps.compare.outputs.ok }}
+    steps:
+      - name: Refuse anything but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this from main (Use workflow from → main). It was started from ${{ github.ref }}."
+          exit 1
+
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: 🔎 Compare the website with the last release
+        id: compare
+        run: |
+          BASE=$(git describe --tags --match 'v*-lt.*' --abbrev=0 HEAD)
+          echo "ℹ️ last release: $BASE ($(git rev-parse --short "$BASE^{commit}"))"
+
+          # Every shipped file that differs from the release, minus content.
+          EXCLUDES=""
+          for p in $CONTENT_PATHS $NOT_SHIPPED_PATHS; do EXCLUDES="$EXCLUDES :(exclude)$p"; done
+          # shellcheck disable=SC2086
+          OTHER=$(git diff --name-only "$BASE" HEAD -- Frontend/ $ALSO_SHIPPED_PATHS $EXCLUDES)
+
+          # shellcheck disable=SC2086
+          echo "ℹ️ content changed since $BASE:"; git diff --stat "$BASE" HEAD -- $CONTENT_PATHS | tail -20
+
+          if [ -n "$OTHER" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            MSG="Website code (not content) changed since $BASE, so this needs a normal release. Ask the developers."
+            echo "$OTHER"
+            echo "### ⏸ Not deployed" >> "$GITHUB_STEP_SUMMARY"
+            echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$OTHER" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "::error::$MSG"; exit 1; fi
+            echo "::warning::$MSG"
+            exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+          echo "✅ only content changed"
+
+  qa:
+    name: Deploy to QA
+    needs: check
+    if: needs.check.outputs.ok == 'true'
+    # Pinned: ubuntu-latest (26.04) cannot install Playwright's Chromium for the prerender.
+    runs-on: ubuntu-24.04
+    environment: qa
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+
+      - name: 🔐 Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.QA_WIF_PROVIDER }}
+          service_account: ${{ secrets.QA_WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Install website dependencies
+        run: npm ci
+        working-directory: Frontend
+
+      - name: Install Playwright Chromium (for prerendering)
+        run: npx playwright install --with-deps chromium
+        working-directory: Frontend
+
+      # Same settings as the Frontend build in deploy-qa.yml. Keep the two in step.
+      - name: Build website
+        run: npm run build
+        working-directory: Frontend
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.FIREBASE_QA_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: legal-terminus-qa.web.app
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_QA_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: legal-terminus-web-qa
+          VITE_FIRESTORE_DATABASE_ID: qa-data
+          VITE_PAYMENTS_ENABLED: 'true'
+          VITE_THEME_C: 'true'
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_QA_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.FIREBASE_QA_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.FIREBASE_QA_MEASUREMENT_ID }}
+          VITE_API_BASE_URL: https://legal-terminus-qa.web.app
+
+      - name: App-link files for the app (QA host)
+        run: node MobileApp/scripts/app-links.mjs qa Frontend/dist
+
+      - name: 🌐 Deploy website to QA hosting
+        run: |
+          npm install -g firebase-tools
+          ACCESS_TOKEN=$(gcloud auth print-access-token)
+          set +e
+          # firebase.qa.json names the QA hosting site, so this cannot release to the live one.
+          OUT=$(firebase deploy --only hosting --config firebase.qa.json \
+            --project=${{ secrets.FIREBASE_QA_PROJECT_ID }} --token="$ACCESS_TOKEN" 2>&1)
+          CODE=$?
+          echo "$OUT"
+          if [ $CODE -ne 0 ] && ! echo "$OUT" | grep -q "is the current active version"; then exit $CODE; fi
+          echo "✅ QA: https://legal-terminus-qa.web.app"
+
+  website:
+    name: Deploy to production
+    needs: qa
+    runs-on: ubuntu-24.04
+    # No required reviewers on this environment (by the firm's choice). It deploys
+    # only from main, and the Google Cloud login accepts it only from main.
+    environment:
+      name: website
+      url: https://legalterminus.com
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+
+      - name: 🔐 Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.QA_WIF_PROVIDER }}
+          service_account: ${{ secrets.QA_WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Install website dependencies
+        run: npm ci
+        working-directory: Frontend
+
+      - name: Install Playwright Chromium (for prerendering)
+        run: npx playwright install --with-deps chromium
+        working-directory: Frontend
+
+      # Same settings as the Frontend build in deploy-production.yml. Keep the two in step.
+      - name: Build website
+        run: npm run build
+        working-directory: Frontend
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.FIREBASE_QA_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: legalterminus.com
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_QA_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_QA_STORAGE_BUCKET }}
+          VITE_THEME_C: 'true'
+          VITE_PAYMENTS_ENABLED: 'true'
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_QA_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.FIREBASE_QA_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.FIREBASE_QA_MEASUREMENT_ID }}
+          VITE_API_BASE_URL: https://${{ secrets.FIREBASE_QA_PROJECT_ID }}.web.app
+
+      - name: 🌐 Deploy website to production hosting
+        run: |
+          npm install -g firebase-tools
+          ACCESS_TOKEN=$(gcloud auth print-access-token)
+          set +e
+          # firebase.json is the live site. --only hosting: no rules, no indexes.
+          OUT=$(firebase deploy --only hosting \
+            --project=${{ secrets.FIREBASE_QA_PROJECT_ID }} --token="$ACCESS_TOKEN" 2>&1)
+          CODE=$?
+          echo "$OUT"
+          if [ $CODE -ne 0 ] && ! echo "$OUT" | grep -q "is the current active version"; then exit $CODE; fi
+          echo "✅ Live: https://legalterminus.com"
