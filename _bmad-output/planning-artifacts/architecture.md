@@ -1925,6 +1925,17 @@ and waits for its required reviewers. Before this, every push to `main` deployed
 to production from a workflow named "Deploy to QA". Unfinished work is merged
 switched off. The full procedure is `docs/delivery.md`.
 
+**Website content bypass (2026-11-30).** `deploy-website-content.yml` (manual, `main`
+only) deploys `Frontend/` alone to QA, then to production in the GitHub Environment
+`website`, which has no reviewers — the firm publishes blog posts and page copy
+without a release. Safety is a path check, not a person: the run refuses if anything
+shipped with the website other than `CONTENT_PATHS` (`src/data`, `src/Components`,
+`src/Pages`, `src/assets`, `public/blog-images`, `public/blog-content`) differs from
+the last `v*-lt.*` tag. The workload identity condition accepts `website` only from
+`refs/heads/main`. Consequence: a component merged to `main` can go live before the
+next tag, so rule 2 of `docs/delivery.md` covers content folders too. How-to and
+rules: `docs/website-content.md`.
+
 ## The price catalogue (E24-S01)
 
 What each website plan costs is owned by the server. `pricingCatalog/{productKey}`

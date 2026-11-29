@@ -8419,3 +8419,25 @@ Decisions by the owner on 28 Nov: managers audit too; Master Sheet From/To = Cre
   `gst-return-filing.spec.ts` (date required), `matter-payments-docs.spec.ts` (#367, `.rar`),
   `master-sheet.spec.ts` (CSV of the rows on screen).
   User-visible: yes (matter page, Master Sheet and reports, Documents).
+
+### The firm publishes website content without a release (2026-11-30) 🔄 In review
+
+Asked by the firm: create blog posts and edit page text regularly, straight to the live
+site. Decided by the owner on 30 Nov: no approval; QA and production in one run; blog and
+page components in scope.
+- New workflow **Deploy website content** (`deploy-website-content.yml`, manual, `main`
+  only): job `check` refuses unless every shipped website change since the last release
+  tag is under `CONTENT_PATHS`; job `qa` builds and deploys `Frontend/` to QA; job
+  `website` rebuilds with the live settings and deploys to legalterminus.com in the new
+  GitHub Environment `website` (no reviewers, `main` only). API, Portal and apps are not
+  touched.
+- Infrastructure: environment `website` created; workload identity condition on
+  `github-provider` extended with `environment=='website' && ref=='refs/heads/main'`.
+- Docs: `docs/website-content.md` (the firm's how-to and the developer rules),
+  `docs/delivery.md`, `architecture.md` (Delivery).
+- Tested: the path check against `v1.6.0-lt.20`, `lt.25` (refuses: `src/utils`,
+  `firebase.json`, app-link files) and `lt.29` (passes).
+- Open: blog posts are not in `sitemap.xml` and are not prerendered (one sitemap entry
+  for 100+ posts), so new posts are invisible to search engines until that is fixed. The
+  proper editor (blog in the Portal, Publish button) is the follow-up.
+  User-visible: no change to the site; a new pipeline for the firm.

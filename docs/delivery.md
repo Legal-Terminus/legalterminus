@@ -13,6 +13,7 @@ short-lived branch ──merge──▶ main ──automatic──▶ QA        
 | Merge to `main` | `deploy-qa.yml` deploys the changed apps to QA. Production does not move. |
 | Push a tag `vX.Y.Z-lt.N` on a commit of `main` | `deploy-production.yml` waits for approval, then deploys the whole tagged commit to production. |
 | Run "Deploy to Production" by hand in GitHub Actions | The same, for one or more apps, also behind the approval. |
+| Run "Deploy website content" from `main` | The website only, to QA and then production, with no approval. Refused unless only content changed since the last tag. See `docs/website-content.md`. |
 
 ## Rules
 
@@ -44,8 +45,10 @@ Configured on 2026-11-03, after a tag deployed with no approval step: reviewer
   approval unless it touches `.github/`, which needs a code owner (`.github/CODEOWNERS`).
 - The `qa` environment deploys only from `main`; `production` only from `main` or a
   `v*-lt.*` tag.
+- The `website` environment (no reviewers, 2026-11-30) deploys only from `main`; it
+  is used by "Deploy website content" alone.
 - The Google Cloud deploy login (workload identity provider `github-provider`)
-  accepts only those two environments from those refs. A workflow on any other
+  accepts only those three environments from those refs. A workflow on any other
   branch or tag cannot reach Google Cloud.
 - Nobody outside the pipeline needs a role on the Google Cloud project to work on QA.
 
