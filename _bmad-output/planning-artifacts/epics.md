@@ -8437,7 +8437,24 @@ page components in scope.
   `docs/delivery.md`, `architecture.md` (Delivery).
 - Tested: the path check against `v1.6.0-lt.20`, `lt.25` (refuses: `src/utils`,
   `firebase.json`, app-link files) and `lt.29` (passes).
-- Open: blog posts are not in `sitemap.xml` and are not prerendered (one sitemap entry
-  for 100+ posts), so new posts are invisible to search engines until that is fixed. The
-  proper editor (blog in the Portal, Publish button) is the follow-up.
-  User-visible: no change to the site; a new pipeline for the firm.
+- Automatic: the pipeline runs by itself on a merge to `main` that touches content; when
+  website code is waiting for a release it skips the deploy quietly (a manual run fails).
+- Skill `publish-website-content` (`.claude/skills/`): the firm's staff ask Claude to
+  publish a post or change text; it edits the content files, checks them, shows a
+  preview, merges, watches the deploy and confirms the live page
+  (`scripts/check-live.mjs`).
+- Overwrite protection: **Content guard** (`content-guard.yml`, every PR,
+  `Frontend/scripts/check-content.mjs`) refuses a PR that removes a published post or
+  picture (label `remove-content` to allow) or half-adds one; `deploy-production.yml`
+  refuses to deploy the website from a commit older than content on `main`
+  (`allow_content_rollback` to override).
+- Blog SEO: all 73 posts are now in `sitemap.xml` (148 urls, was 75) with their own
+  dates, are prerendered, and have their own title, description and `og:image`
+  (`SeoHead`, from `blogData.js`). Before, every post had the site-wide default title.
+- Tested: full build, 152 routes prerendered, post snapshot has its title, canonical and
+  text; check-content refuses a dropped post and a half-added post, and allows the drop
+  with the label.
+- Open: make "Website content kept" a required check in ruleset `main` after merge.
+  The proper editor (blog in the Portal, Publish button) is the follow-up.
+  User-visible: yes. Blog posts have their own titles and previews in search results
+  and shared links; the firm has a new publishing path.

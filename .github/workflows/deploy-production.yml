@@ -38,6 +38,11 @@ on:
         required: false
         default: true
         type: boolean
+      allow_content_rollback:
+        description: 'Deploy the website even though main has newer content (it comes off the live site until "Deploy website content" runs)'
+        required: false
+        default: false
+        type: boolean
       # E29-S09: build and sign the Android app instead of deploying the web. Run from a
       # release TAG (Use workflow from → the tag); docs/mobile-release.md "Android — the pipeline".
       build_android:
@@ -139,6 +144,28 @@ jobs:
           echo "portal=$po"   >> "$GITHUB_OUTPUT"
           echo "frontend=$fe" >> "$GITHUB_OUTPUT"
           echo "ℹ️ changed → backend=$be portal=$po frontend=$fe"
+
+      # 2026-11-30: the firm publishes website content straight from main
+      # (deploy-website-content.yml), so the live site can be NEWER than this
+      # commit. Deploying Frontend from an older commit (a hotfix tag cut from an
+      # old release, or a tag pushed just before a content merge) would take those
+      # posts and edits off the site. Refuse before anything deploys. Keep the
+      # paths equal to CONTENT_PATHS in deploy-website-content.yml.
+      - name: 🛡️ Website content is not older than main
+        if: steps.changes.outputs.frontend == 'true'
+        run: |
+          git fetch --no-tags origin main
+          NEWER=$(git log --format='%h %s' HEAD..origin/main -- \
+            Frontend/src/data/ Frontend/src/Components/ Frontend/src/Pages/ \
+            Frontend/src/assets/ Frontend/public/blog-images/ Frontend/public/blog-content/)
+          if [ -z "$NEWER" ]; then echo "✅ no newer content on main"; exit 0; fi
+          echo "$NEWER"
+          if [ "${{ github.event.inputs.allow_content_rollback }}" = "true" ]; then
+            echo "::warning::Deploying older website content than main, as asked (allow_content_rollback). Run 'Deploy website content' afterwards to put it back."
+            exit 0
+          fi
+          echo "::error::main has website content newer than this commit (listed above), and it may already be live. Release from the tip of main, or re-run by hand with allow_content_rollback and then run 'Deploy website content'."
+          exit 1
 
       - name: 📦 Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

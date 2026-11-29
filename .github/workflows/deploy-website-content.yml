@@ -1,5 +1,6 @@
 # WEBSITE CONTENT → QA AND PRODUCTION, NO APPROVAL (2026-11-30).
 #
+#   Runs by itself when a merge to main changes content, or by hand:
 #   Actions → "Deploy website content" → Run workflow (from main)
 #     1. check   — refuses unless every change to the website since the last
 #                  release tag is CONTENT (the paths in CONTENT_PATHS below)
@@ -18,6 +19,16 @@
 name: Deploy website content
 
 on:
+  # A merge that touches content. Keep this list equal to CONTENT_PATHS below.
+  push:
+    branches: [main]
+    paths:
+      - 'Frontend/src/data/**'
+      - 'Frontend/src/Components/**'
+      - 'Frontend/src/Pages/**'
+      - 'Frontend/src/assets/**'
+      - 'Frontend/public/blog-images/**'
+      - 'Frontend/public/blog-content/**'
   workflow_dispatch:
 
 permissions:
@@ -55,6 +66,10 @@ jobs:
   check:
     name: Only content changed
     runs-on: ubuntu-24.04
+    # ok=false → the deploy jobs are skipped. On a merge that is a quiet skip (a
+    # developer's component change waits for the release); a manual run fails.
+    outputs:
+      ok: ${{ steps.compare.outputs.ok }}
     steps:
       - name: Refuse anything but main
         if: github.ref != 'refs/heads/main'
@@ -69,6 +84,7 @@ jobs:
           fetch-depth: 0
 
       - name: 🔎 Compare the website with the last release
+        id: compare
         run: |
           BASE=$(git describe --tags --match 'v*-lt.*' --abbrev=0 HEAD)
           echo "ℹ️ last release: $BASE ($(git rev-parse --short "$BASE^{commit}"))"
@@ -83,15 +99,23 @@ jobs:
           echo "ℹ️ content changed since $BASE:"; git diff --stat "$BASE" HEAD -- $CONTENT_PATHS | tail -20
 
           if [ -n "$OTHER" ]; then
-            echo "::error::Website code (not content) changed since $BASE, so this needs a normal release. Ask the developers. Files:"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            MSG="Website code (not content) changed since $BASE, so this needs a normal release. Ask the developers."
             echo "$OTHER"
-            exit 1
+            echo "### ⏸ Not deployed" >> "$GITHUB_STEP_SUMMARY"
+            echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$OTHER" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "::error::$MSG"; exit 1; fi
+            echo "::warning::$MSG"
+            exit 0
           fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
           echo "✅ only content changed"
 
   qa:
     name: Deploy to QA
     needs: check
+    if: needs.check.outputs.ok == 'true'
     # Pinned: ubuntu-latest (26.04) cannot install Playwright's Chromium for the prerender.
     runs-on: ubuntu-24.04
     environment: qa

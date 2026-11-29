@@ -3,12 +3,16 @@
 **Last updated:** 2026-11-30
 **Applies to:** the marketing site, https://legalterminus.com (`Frontend/` in this repository)
 
-Blog posts and page text can go live without waiting for a release. You make the
-change in GitHub, merge it into `main`, and run one pipeline. It deploys the website
+Blog posts and page text can go live without waiting for a release. Once a content
+change is merged into `main`, the pipeline **Actions → "Deploy website content"**
+(`.github/workflows/deploy-website-content.yml`) starts by itself. It deploys the website
 to QA and then to the live site in the same run. Nobody has to approve it.
 
-The pipeline is **Actions → "Deploy website content"**
-(`.github/workflows/deploy-website-content.yml`).
+**The easy way: ask Claude.** In Claude Code, opened in this repository, say for example
+"publish this blog post" and paste the text (or give a Word file) and a picture. The
+skill `publish-website-content` (`.claude/skills/`) does everything below and tells you
+when the post is live. One-time setup: Claude Code, a copy of this repository, and
+`gh auth login`.
 
 ## What you can change this way
 
@@ -32,12 +36,19 @@ Ask the developers for a release in that case.
 2. **Commit changes… → Create a new branch → Propose changes → Create pull request.**
 3. Wait for the checks to go green, then **Merge pull request**. A broken file fails
    the build here, so nothing broken gets merged.
-4. **Actions → Deploy website content → Run workflow**, branch `main` → **Run workflow**.
+4. The pipeline starts by itself (**Actions → Deploy website content**). Running it by
+   hand (**Run workflow**, branch `main`) does the same.
 5. The run shows three steps: *Only content changed*, *Deploy to QA*, *Deploy to
    production*. About 10 minutes in all. When the last one is green, the change is on
    https://legalterminus.com.
 
-If *Deploy to QA* fails, the live site is not touched.
+If *Deploy to QA* fails, the live site is not touched. If the run is green but both
+deploy steps say *skipped*, the developers have website code waiting for a release. Your
+change is saved and goes live with that release.
+
+**Search engines need nothing extra.** Every build adds each post to `sitemap.xml` with
+its date and prerenders it, and gives it its own title, description and preview picture,
+all taken from `blogData.js`.
 
 ### Adding a blog post
 
@@ -60,9 +71,18 @@ If *Deploy to QA* fails, the live site is not touched.
 - **Keep `main` releasable in the content folders too.** A component change merged to
   `main` goes live at the next content deploy, not only at the next tag. Unfinished
   work stays switched off (`docs/delivery.md`, rule 2).
-- **A hotfix tag cut from an old release** (`docs/delivery.md`, rule 5) redeploys the
-  website from that old commit and drops any content published since. After it, run
-  "Deploy website content" from `main` again.
+- **Never let older content overwrite newer.** Two guards:
+  - *Content guard* (`content-guard.yml`, every PR) fails if the PR removes a published
+    post or blog picture, for example by resolving a conflict in `blogData.js` /
+    `blogContent.js` with an old copy, or if a post is half-added. An intended removal
+    needs the label `remove-content`. Rebase on `main` before resolving conflicts in
+    content files; never take "ours" for them wholesale.
+  - *Deploy to Production* refuses to deploy the website from a commit that is older
+    than content on `main` (a hotfix tag from an old release, or a tag pushed just
+    before a content merge). Release from the tip of `main`. If you must, run it by hand
+    with `allow_content_rollback`, then run "Deploy website content" straight after.
+  - Not caught: a branch that rewrites the *same sentence* the firm just changed. Git
+    reports that as a conflict; resolve it in favour of `main`'s wording.
 - **Keep the build settings in step.** The two build steps copy the Frontend build
   variables from `deploy-qa.yml` and `deploy-production.yml`. Change all three
   together.

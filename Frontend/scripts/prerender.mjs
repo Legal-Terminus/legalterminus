@@ -21,6 +21,7 @@ import { preview } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { blogRoutes } from './blog-routes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -32,9 +33,12 @@ const CONCURRENCY = 4;             // parallel pages; keeps a full run to ~1-2 m
 /** Routes to snapshot: everything in the SEO map except noindex + dynamic ones. */
 async function indexableRoutes() {
   const { SEO_META } = await import(pathToFileURL(path.join(ROOT, 'src/data/seoMeta.js')).href);
-  return Object.entries(SEO_META)
+  const pages = Object.entries(SEO_META)
     .filter(([route, meta]) => !meta.noindex && !route.includes(':'))
     .map(([route]) => route);
+  // Blog posts too (2026-11-30), so link previews and crawlers see each post's
+  // own title and text, not the empty SPA shell.
+  return [...pages, ...(await blogRoutes()).map((b) => b.route)];
 }
 
 /** Snapshot one route. Returns { route, ok, reason? }. */

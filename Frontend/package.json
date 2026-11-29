@@ -15,7 +15,8 @@
     "prerender": "node scripts/prerender.mjs",
     "postbuild": "npm run prerender",
     "sitemap": "node scripts/gen-sitemap.mjs",
-    "prebuild": "npm run sitemap"
+    "prebuild": "npm run sitemap",
+    "check:content": "node scripts/check-content.mjs"
   },
   "dependencies": {
     "@emailjs/browser": "^4.4.1",
