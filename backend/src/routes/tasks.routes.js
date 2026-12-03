@@ -2,8 +2,8 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { verifyToken, requireRole, denyReadOnlyRoles } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
-import { taskCreateSchema, taskUpdateSchema, taskPaymentUpdateSchema, paymentCreateSchema, paymentUpdateSchema, taskListQuerySchema, taskTransitionSchema, taskRejectSchema, taskStopSchema, signedUploadUrlSchema, confirmUploadSchema, reviewDocumentSchema, documentVisibilitySchema, stepNoteSchema, stepPatchSchema, filedOnCorrectionSchema, adminRemarksSchema, auditSchema, internalReminderSchema, messageCreateSchema, messageUpdateSchema } from '../schemas/task.schema.js';
-import { listTasks, getTask, createTask, patchTask, updatePayment, listPayments, createPayment, patchPayment, deletePayment, patchStep, transitionTask, deleteTask, listMySteps, listTaskEvents, approveTask, rejectTask, stopTask, restartTask, archiveTask, reopenStep, postStepNote, listRecurringDue, duplicateTask } from '../controllers/tasks.controller.js';
+import { taskCreateSchema, taskUpdateSchema, taskPaymentUpdateSchema, paymentCreateSchema, paymentUpdateSchema, taskListQuerySchema, taskTransitionSchema, taskRejectSchema, taskStopSchema, signedUploadUrlSchema, confirmUploadSchema, reviewDocumentSchema, documentVisibilitySchema, stepNoteSchema, stepPatchSchema, filedOnCorrectionSchema, adminRemarksSchema, auditSchema, gstAutoCreationSchema, internalReminderSchema, messageCreateSchema, messageUpdateSchema } from '../schemas/task.schema.js';
+import { listTasks, getTask, createTask, patchTask, updatePayment, listPayments, createPayment, patchPayment, deletePayment, patchStep, transitionTask, deleteTask, listMySteps, listTaskEvents, approveTask, rejectTask, stopTask, restartTask, archiveTask, reopenStep, postStepNote, listRecurringDue, duplicateTask, setGstAutoCreation } from '../controllers/tasks.controller.js';
 import { listDocuments, createSignedUploadUrl, confirmUpload, downloadDocument, reviewDocument, submitDocuments, deleteDocument, setDocumentVisibility } from '../controllers/documents.controller.js';
 import { listMessages, createMessage, updateMessage, deleteMessage, listMentionable } from '../controllers/messages.controller.js';
 import { listReminders, sendReminder, listInternalReminders, sendInternalReminder } from '../controllers/reminders.controller.js';
@@ -132,6 +132,8 @@ router.post('/:taskId/steps/:stepNumber/note', requireRole('admin', 'manager', '
 // admin and manager (owner, 28 Nov). Both are staff-only fields.
 router.put('/:taskId/admin-remarks', requireRole('admin'), validate(adminRemarksSchema), setAdminRemarks);
 router.put('/:taskId/audit',         requireRole('admin', 'manager'), validate(auditSchema), setAudit);
+// LT #386: stop / resume the automatic creation of the client's future GST return matters.
+router.put('/:taskId/gst-auto-creation', requireRole('admin', 'manager'), validate(gstAutoCreationSchema), setGstAutoCreation);
 router.put('/:taskId/steps/:stepNumber/filed-on', requireRole('admin', 'manager', 'team_member'), validate(filedOnCorrectionSchema), saveFilingDate);
 // Archive a matter (non-destructive) — admin-only (#70); the alternative to admin-only delete.
 router.post('/:taskId/archive',              requireRole('admin'), archiveTask);

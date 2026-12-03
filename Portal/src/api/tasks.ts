@@ -68,8 +68,12 @@ export const assignServiceToClient = (input: {
   paymentMode?: string;
   paymentDescription?: string; // #147: note on how the payment was received
   professionalUid?: string; // #85: optional handling professional (staff UID)
+  recurrence?: 'monthly' | 'quarterly'; // #167 (on a GST return service: the client's GST schedule, LT #386)
+  /** LT #385: GST return service only — create one matter per period from this one up to now. */
+  gstStartPeriod?: string;
 }) =>
-  apiFetch<Task>('/api/tasks', { method: 'POST', body: JSON.stringify(input) });
+  apiFetch<Task & { created?: { id: string; period: string; status: string }[]; skipped?: string[]; message?: string }>(
+    '/api/tasks', { method: 'POST', body: JSON.stringify(input) });
 
 /** Set/clear the handling professional on a matter (#85). Admin/manager, or the
  *  matter's assigned member. Pass null to clear. */
@@ -377,4 +381,11 @@ export const saveFormStep = (
   apiFetch<{ status: string; answers: Record<string, unknown>; profileUpdated?: string[] }>(
     `/api/tasks/${taskId}/form/${stepNumber}`,
     { method: 'PUT', body: JSON.stringify({ answers, submit }) },
+  );
+
+/** LT #386: stop (false) or resume (true) automatic creation of the client's GST return matters. Admin / manager. */
+export const setGstAutoCreation = (taskId: string, on: boolean) =>
+  apiFetch<{ gstAutoCreation: 'monthly' | 'quarterly' | null }>(
+    `/api/tasks/${taskId}/gst-auto-creation`,
+    { method: 'PUT', body: JSON.stringify({ on }) },
   );

@@ -20,6 +20,8 @@ export interface TaskDocument {
   stepNumber: number | null;
   fileName: string;
   docType: string | null; // #79: e.g. PAN, TAN, Address proof
+  /** LT #384: the uploader's optional note, shown with the document. */
+  remarks?: string | null;
   contentType: string;
   status: DocumentStatus;
   rejectionRemark: string | null;
@@ -103,9 +105,10 @@ export function uploadDocument(
   file: File,
   stepNumber?: number,
   docType?: string,
+  remarks?: string,
 ): Promise<TaskDocument> {
   // An upload in flight holds off the app's automatic new-version reload (lib/updateGuard.ts).
-  return whileBusy(() => uploadDocumentNow(taskId, file, stepNumber, docType));
+  return whileBusy(() => uploadDocumentNow(taskId, file, stepNumber, docType, remarks));
 }
 
 async function uploadDocumentNow(
@@ -113,6 +116,7 @@ async function uploadDocumentNow(
   file: File,
   stepNumber?: number,
   docType?: string,
+  remarks?: string,
 ): Promise<TaskDocument> {
   if (file.size > MAX_DOC_BYTES) {
     throw new Error('File is too large (max 10MB).');
@@ -127,7 +131,7 @@ async function uploadDocumentNow(
   // Step 1 — signed PUT URL + a pre-created metadata doc.
   const { docId, signedUrl } = await apiFetch<SignedUploadResponse>(
     `/api/tasks/${taskId}/documents/signed-upload-url`,
-    { method: 'POST', body: JSON.stringify({ stepNumber, fileName: file.name, contentType, docType: docType?.trim() || undefined }) },
+    { method: 'POST', body: JSON.stringify({ stepNumber, fileName: file.name, contentType, docType: docType?.trim() || undefined, remarks: remarks?.trim() || undefined }) },
   );
 
   // Step 2 — PUT the bytes straight to storage (no backend bandwidth). The

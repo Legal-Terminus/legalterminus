@@ -9,7 +9,7 @@ import {
   Shield, Calendar, AlertCircle, Save, X,
 } from 'lucide-react';
 
-type AssignableRole = 'admin' | 'manager' | 'team_member' | 'client';
+type AssignableRole = 'admin' | 'manager' | 'team_member' | 'client' | 'professional';
 
 interface TeamMember {
   uid?: string;
@@ -40,6 +40,9 @@ const ROLES = [
   { value: 'manager',     label: 'Manager',     desc: 'Can manage team and task assignments', color: 'amber' },
   { value: 'admin',       label: 'Admin',        desc: 'Full access to all features',          color: 'red' },
   { value: 'client',      label: 'Client',       desc: 'External client — no staff access',    color: 'slate' },
+  // LT #381: a professional added here was saved as a Team Member — the role
+  // was missing from the form — and editing one turned them into one.
+  { value: 'professional', label: 'Professional', desc: 'External CA / CS / advocate — view-only, on matters they are named on', color: 'violet' },
 ] as const;
 
 const COLOR_MAP = {
@@ -47,6 +50,7 @@ const COLOR_MAP = {
   amber: { border: 'border-amber-400 bg-amber-50', ring: 'ring-1 ring-amber-400', dot: 'bg-amber-500', label: 'text-amber-700' },
   red:   { border: 'border-red-400 bg-red-50',     ring: 'ring-1 ring-red-400',   dot: 'bg-red-500',   label: 'text-red-700'   },
   slate: { border: 'border-slate-400 bg-slate-50', ring: 'ring-1 ring-slate-400', dot: 'bg-slate-500', label: 'text-slate-700' },
+  violet: { border: 'border-violet-400 bg-violet-50', ring: 'ring-1 ring-violet-400', dot: 'bg-violet-500', label: 'text-violet-700' },
 };
 
 export default function TeamMemberForm({ member, onClose, onSuccess }: TeamMemberFormProps) {
@@ -64,6 +68,7 @@ export default function TeamMemberForm({ member, onClose, onSuccess }: TeamMembe
   const incomingRole = member?.role;
   const initialRole: AssignableRole =
     incomingRole === 'admin' || incomingRole === 'manager' || incomingRole === 'team_member' || incomingRole === 'client'
+      || incomingRole === 'professional'
       ? incomingRole
       : 'team_member';
 

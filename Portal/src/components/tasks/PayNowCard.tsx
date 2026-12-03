@@ -15,7 +15,8 @@ const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 /**
  * #220 Pay Now, in the matter's Payments tab.
  *
- *  - CLIENT: on a part-paid matter, a Pay Now button for exactly the amount due.
+ *  - CLIENT: on a part-paid or not-yet-paid matter (LT #380: an amount added
+ *    after a no-payment creation), a Pay Now button for exactly the amount due.
  *    The amount is shown, not entered: the server charges the matter's own
  *    amount due. After payment the matter's figures and history refresh.
  *  - ADMIN / MANAGER: a switch for whether this matter's client sees Pay Now.
@@ -31,7 +32,9 @@ export default function PayNowCard({ task, isClient, canEdit }: { task: Task; is
   if (canEdit) return <PayNowSwitch task={task} paymentsOn={!!config?.enabled} />;
   if (!isClient || !config?.enabled || requestsLoading) return null;
   const due = Math.max(0, Math.round(((task.amountDue ?? 0) - (requests?.outstanding ?? 0)) * 100) / 100);
-  if (task.paymentStatus !== 'part_paid' || due <= 0 || task.onlinePaymentEnabled === false) return null;
+  const payable = (task.paymentStatus === 'part_paid' || task.paymentStatus === 'not_paid')
+    && !['cancelled', 'rejected', 'archived'].includes(task.status);
+  if (!payable || due <= 0 || task.onlinePaymentEnabled === false) return null;
   return <PayNowButton task={task} due={due} />;
 }
 

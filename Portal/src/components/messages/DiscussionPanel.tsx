@@ -180,10 +180,11 @@ export default function DiscussionPanel({ taskId, isStaff }: { taskId: string; i
           wordLimit={MESSAGE_WORD_LIMIT}
           maxHeight={COMPOSER_MAX_HEIGHT}
         />
-        {/* #200: staff can notify a colleague by typing @ and their email. */}
+        {/* #200: staff can notify a colleague by typing @. The firm asked for
+            this reminder in their words, in red, so nobody forgets to tag. */}
         {isStaff && (
-          <p className="text-[11px] text-ink-muted">
-            Type @ and pick a colleague to notify them by email.
+          <p className="text-xs font-medium text-red-600" data-testid="mention-hint">
+            To mention someone in the chat, use @ followed by their name.
           </p>
         )}
         <div ref={sendRowRef} className="flex items-center justify-between gap-3 scroll-mb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:scroll-mb-0">

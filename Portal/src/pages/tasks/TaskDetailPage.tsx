@@ -24,6 +24,7 @@ import { getDocuments, openDocument, type TaskDocument } from '../../api/documen
 import { useAuthStore } from '../../store/authStore';
 import { AuditControl } from '../../components/reports/MatterReviewCells';
 import PayNowCard from '../../components/tasks/PayNowCard';
+import GstAutoCreation from '../../components/tasks/GstAutoCreation';
 import RefundHistory from '../../components/payments/RefundHistory';
 import InvoicesCard from '../../components/payments/InvoicesCard';
 import PaymentRequestsCard from '../../components/tasks/PaymentRequestsCard';
@@ -440,15 +441,21 @@ export default function TaskDetailPage() {
       // staff and client alike (completed tasks are folded away in the list below).
       titleAddon={(task.gstFilingPeriodLabel || task.gstFilings?.length)
         ? (
-          <GstMatterTags
-            taskId={task.id}
-            period={task.gstFilingPeriodLabel}
-            filings={task.gstFilings}
-            bounds={task.gstFilingDateBounds}
-            // #294: internal staff add or change a filing date; the server also checks
-            // that a team member works this matter.
-            canCorrect={role === 'admin' || role === 'manager' || role === 'team_member'}
-          />
+          <>
+            <GstMatterTags
+              taskId={task.id}
+              period={task.gstFilingPeriodLabel}
+              filings={task.gstFilings}
+              bounds={task.gstFilingDateBounds}
+              // #294: internal staff add or change a filing date; the server also checks
+              // that a team member works this matter.
+              canCorrect={role === 'admin' || role === 'manager' || role === 'team_member'}
+            />
+            {/* LT #386: stop / resume the client's future GST matters (admin, manager). */}
+            {(role === 'admin' || role === 'manager') && task.gstAutoCreation !== undefined && task.gstFrequency && (
+              <GstAutoCreation taskId={task.id} value={task.gstAutoCreation} frequency={task.gstFrequency} />
+            )}
+          </>
         ) : undefined}
       // #118: show the matter's ORGANISATION next to the client name — a client can
       // have several matters under different organisations, so the name alone is

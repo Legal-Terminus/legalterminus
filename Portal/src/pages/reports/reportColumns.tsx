@@ -1,7 +1,8 @@
 import { createColumnHelper } from '@tanstack/react-table';
 import type { Task } from '../../types/task';
 import UrgentBadge from '../../components/tasks/UrgentBadge';
-import { AuditBadge, auditLabel } from '../../components/reports/MatterReviewCells';
+import { AuditBadge } from '../../components/reports/MatterReviewCells';
+import { auditLabel } from '../../lib/auditLabel';
 
 /**
  * Shared TanStack column definitions for the task-based reports (All / Completed /

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Pencil, ShieldCheck } from 'lucide-react';
 import { saveAdminRemarks, saveAudit } from '../../api/tasks';
 import { useToast } from '../common/toastContext';
+import { auditLabel } from '../../lib/auditLabel';
 
 /**
  * LT #368 / #369 — the admin's review marks on a matter: its audit status and
@@ -10,7 +11,6 @@ import { useToast } from '../common/toastContext';
  * the server never sends either to a client or professional.
  */
 
-export const auditLabel = (s?: string | null) => (s === 'audited' ? 'Audited' : 'Un-audited');
 
 /** LT #368: Audited (green) / Un-audited (neutral). */
 export function AuditBadge({ status }: { status?: string | null }) {

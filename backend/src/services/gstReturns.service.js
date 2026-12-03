@@ -21,9 +21,10 @@
  * site). Quarterly clients use `gst-returns-quarterly` once the firm creates it,
  * and `gst-returns` until then.
  *
- * The matter is opened as an unpaid matter, exactly like a recurring matter:
- * it waits in the admin approval queue, so nothing goes live without a person
- * seeing it. The client's email goes out when it is opened, as the issue asks.
+ * The matter is opened as an unpaid matter. LT #383: only a client's FIRST GST
+ * return matter waits in the admin approval queue; once one of their GST
+ * matters has been approved, the schedule opens the next ones approved. The
+ * client's email goes out when it is opened, as the issue asks.
  */
 import { getDb } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
@@ -32,6 +33,8 @@ import { renderTemplate } from './emailTemplates.service.js';
 import { publicSiteUrl, sendTemplatedEmail } from './emailService.js';
 import { getOverrides, makeStatutoryResolver } from './statutoryCalendar.service.js';
 import { createNotification } from '../controllers/notifications.controller.js';
+import { gstReturnServiceKeys } from './gstMatterTags.service.js';
+import { clientHasApprovedGstMatter } from './gstSchedule.service.js';
 import {
   GST_CALENDAR_KEYS, GST_FREQUENCIES, GST_SERVICE_KEYS, GST_TEMPLATE_KEYS,
   companyNameOf, duePeriod, indiaDate, longDate, shouldOpen,
@@ -94,6 +97,11 @@ export async function openGstMatter(client, period) {
 
   const serviceKey = await serviceKeyFor(period.frequency);
   const company = companyNameOf(client);
+  // LT #383: approved already when this client has an approved GST return matter.
+  const autoApprove = await clientHasApprovedGstMatter(client.uid, await gstReturnServiceKeys()).catch((err) => {
+    logger.warn({ err: err?.message, clientUid: client.uid }, 'LT #383 could not check earlier GST approvals — the matter waits for approval');
+    return false;
+  });
   const { createTask } = await import('../controllers/tasks.controller.js');
   let created = null;
   const fakeRes = {
@@ -110,6 +118,7 @@ export async function openGstMatter(client, period) {
     },
     // Read only by createTask, from the request object — never from the body.
     gstFilingPeriod: { frequency: period.frequency, key: period.key, month: period.month, title: period.title, label: period.label },
+    gstAutoApprove: autoApprove,
     suppressCreatedEmail: true,
   }, fakeRes);
   if (!created || created.code >= 400 || !created.payload?.id) {
@@ -137,7 +146,7 @@ export async function openGstMatter(client, period) {
 
   await runRef.update({ state: 'opened', taskId, emailSent, openedAt: nowIso() });
   logger.info({ clientUid: client.uid, period: period.key, taskId, emailSent }, '#219 GST return matter opened');
-  return { taskId, emailSent };
+  return { taskId, emailSent, autoApproved: autoApprove };
 }
 
 async function staffLeads() {
@@ -191,7 +200,7 @@ export async function runGstReturnSweep({ force = false, now = new Date(), onlyC
         for (const uid of leads) {
           await createNotification({
             recipientUid: uid, type: 'info', title: 'GST return matter opened',
-            message: `GST Return - ${o.period.title} for ${who} was opened automatically and is awaiting approval. `
+            message: `GST Return - ${o.period.title} for ${who} was opened automatically and ${o.autoApproved ? 'is active (approved: this client\'s GST matters are already approved)' : 'is awaiting approval'}. `
               + (o.emailSent ? 'The client has been emailed for the data.' : 'The client email could NOT be sent — contact them.'),
             taskId: o.taskId,
           }).catch(() => {});

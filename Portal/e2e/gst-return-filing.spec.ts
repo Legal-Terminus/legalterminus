@@ -338,6 +338,10 @@ test('#219 a matter created with "Repeats: Quarterly" is quarterly everywhere: t
   const admin = await apiAs('admin');
   let qId = '';
   let copyId = '';
+  // LT #386: "Repeats" on a GST matter now switches the CLIENT's GST schedule on;
+  // the test client's setting is put back afterwards.
+  const before = await (await admin.get(`/api/portal/users/${env('E2E_CLIENT_UID')}`)).json();
+  const frequencyBefore = (before.user ?? before).gstReturnFrequency ?? '';
   try {
     // What Create Matter sends when "Repeats" is set to Quarterly.
     const res = await admin.post('/api/tasks', { data: {
@@ -373,7 +377,12 @@ test('#219 a matter created with "Repeats: Quarterly" is quarterly everywhere: t
     expect(copy.recurrence ?? null).toBeNull();
     expect(copy.gstFrequency).toBe('quarterly');
     expect(copy.gstEmailSubject).toBe(`${QORG} - GST Return - ${quarter}`);
+    // LT #386: the matter arms no copy of its own; the client's schedule is quarterly.
+    expect(body.recurrence ?? null).toBeNull();
+    const after = await (await admin.get(`/api/portal/users/${env('E2E_CLIENT_UID')}`)).json();
+    expect((after.user ?? after).gstReturnFrequency).toBe('quarterly');
   } finally {
+    await admin.patch(`/api/portal/users/${env('E2E_CLIENT_UID')}`, { data: { gstReturnFrequency: frequencyBefore } }).catch(() => {});
     await admin.dispose();
     if (copyId) await deleteMatter(copyId);
     if (qId) await deleteMatter(qId);

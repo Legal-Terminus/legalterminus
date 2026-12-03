@@ -1,5 +1,6 @@
 import { deriveOwnerType } from '../../../shared/workflows/definitionSchema.js';
-import { db } from '../config/firebase.js';
+import { db, getBucket } from '../config/firebase.js';
+import { summariseStorage, taskIdOfObject } from '../services/storageUsage.service.js';
 import { logger } from "../config/logger.js";
 import { buildFirmWorkbook } from '../services/workbookExport.service.js';
 import { getCompiledById } from '../services/workflowDefinitions.service.js';
@@ -556,55 +557,35 @@ export async function getClientGroupFees(req, res) {
 }
 
 // ─── GET /api/reports/storage ──────────────────────────────────────────────
-// #84 report 11 — storage usage: total bytes used, per-client document storage,
-// and an alert level. Reads document metadata (size where available) across all
-// matters' `documents` subcollections via a collection-group query.
+// #84 report 11 — storage usage. LT #382: measured from the storage bucket
+// itself (see storageUsage.service.js), not from document records, which never
+// carried a size — so every figure used to read 0.
 export async function getStorageReport(req, res) {
   try {
-    const docsSnap = await db.collectionGroup('documents').get();
-    const clientCache = new Map();
-    const resolveClient = async (uid) => {
-      if (!uid) return 'Unknown';
-      if (clientCache.has(uid)) return clientCache.get(uid);
-      let name = uid;
-      try { const u = await db.collection('users').doc(uid).get(); if (u.exists) name = u.data().name || u.data().fullName || u.data().email || uid; } catch { /* keep uid */ }
-      clientCache.set(uid, name);
-      return name;
-    };
+    const [files] = await getBucket().getFiles({ autoPaginate: true });
+    const objects = files.map((f) => ({ name: f.name, size: f.metadata?.size }));
 
-    // Map taskId → clientUid so per-doc storage rolls up to the client.
-    const byTask = new Map();
-    let totalBytes = 0;
-    const perTask = new Map();
-    for (const doc of docsSnap.docs) {
-      const d = doc.data();
-      const bytes = d.sizeBytes ?? d.size ?? 0;
-      totalBytes += bytes;
-      const tId = d.taskId ?? doc.ref.parent.parent?.id ?? null;
-      if (tId) perTask.set(tId, (perTask.get(tId) ?? 0) + bytes);
-      byTask.set(tId, byTask.get(tId) ?? null);
-    }
-
-    // Roll up per task → client.
-    const perClient = new Map();
-    await Promise.all([...perTask.entries()].map(async ([tId, bytes]) => {
-      let clientUid = byTask.get(tId);
-      if (clientUid == null && tId) {
-        try { const t = await db.collection('tasks').doc(tId).get(); clientUid = t.exists ? t.data().clientUid : null; } catch { clientUid = null; }
+    // Matter → client name, for the matters that have files.
+    const taskIds = [...new Set(objects.map((o) => taskIdOfObject(o.name)).filter(Boolean))];
+    const clientOfTask = new Map();
+    const userNames = new Map();
+    for (let i = 0; i < taskIds.length; i += 300) {
+      const refs = taskIds.slice(i, i + 300).map((id) => db.collection('tasks').doc(id));
+      const snaps = refs.length ? await db.getAll(...refs) : [];
+      for (const t of snaps) {
+        if (!t.exists) continue;
+        const d = t.data();
+        clientOfTask.set(t.id, { uid: d.clientUid ?? null, name: d.clientName ?? null });
       }
-      const name = await resolveClient(clientUid);
-      perClient.set(name, (perClient.get(name) ?? 0) + bytes);
-    }));
+    }
+    const missing = [...new Set([...clientOfTask.values()].filter((c) => c.uid && !c.name).map((c) => c.uid))];
+    for (let i = 0; i < missing.length; i += 300) {
+      const snaps = await db.getAll(...missing.slice(i, i + 300).map((u) => db.collection('users').doc(u)));
+      for (const u of snaps) if (u.exists) userNames.set(u.id, u.data().name || u.data().fullName || u.data().email || 'Unknown');
+    }
+    const names = new Map([...clientOfTask.entries()].map(([id, c]) => [id, c.name || userNames.get(c.uid) || 'Unknown']));
 
-    const PROVISIONED = 5 * 1024 * 1024 * 1024; // 5 GB soft cap (display/alerting only)
-    const remaining = Math.max(0, PROVISIONED - totalBytes);
-    const usedPct = PROVISIONED ? Math.round((totalBytes / PROVISIONED) * 100) : 0;
-    const alertLevel = usedPct >= 90 ? 'critical' : usedPct >= 80 ? 'warning' : 'ok';
-
-    res.json({
-      totalBytes, remaining, provisioned: PROVISIONED, usedPct, alertLevel,
-      perClient: [...perClient.entries()].map(([client, bytes]) => ({ client, bytes })).sort((a, b) => b.bytes - a.bytes),
-    });
+    res.json(summariseStorage(objects, names));
   } catch (err) {
     logger.error({ err }, 'getStorageReport error:');
     res.status(500).json({ message: 'Failed to fetch storage report' });

@@ -72,6 +72,8 @@ const serialize = (doc) => {
     stepNumber: d.stepNumber ?? null,
     fileName: d.fileName ?? '',
     docType: d.docType ?? null, // #79: e.g. PAN, TAN, Address proof
+    remarks: d.remarks ?? null, // LT #384: the uploader's optional note
+    sizeBytes: d.sizeBytes ?? null, // LT #382
     contentType: d.contentType ?? '',
     status: d.status ?? 'awaiting_upload',
     rejectionRemark: d.rejectionRemark ?? null,
@@ -169,7 +171,7 @@ export async function listDocuments(req, res) {
 export async function createSignedUploadUrl(req, res) {
   try {
     const { taskId } = req.params;
-    const { stepNumber, fileName, contentType, docType } = req.body; // shape validated by schema
+    const { stepNumber, fileName, contentType, docType, remarks } = req.body; // shape validated by schema
 
     const task = await loadAuthorizedTask(req, res, taskId);
     if (!task) return;
@@ -197,6 +199,9 @@ export async function createSignedUploadUrl(req, res) {
       stepNumber: stepNumber ?? null,
       fileName: safeName,
       docType: docType ? String(docType).trim().slice(0, 100) : null, // #79
+      // LT #384: an optional note typed with the upload, by staff or the client.
+      // Plain text (React escapes it), shown with the document to whoever sees it.
+      remarks: remarks ? String(remarks).trim().slice(0, 500) : null,
       contentType,
       objectPath,
       status: 'awaiting_upload',
@@ -241,9 +246,15 @@ export async function confirmUpload(req, res) {
 
     // Verify the object actually landed in storage (guards against a confirm with
     // no real upload). Best-effort: if the existence check itself errors, proceed.
+    // LT #382: the object's real size is recorded here — the browser uploads
+    // straight to storage, so this is the first time the server can know it.
+    let sizeBytes = null;
     try {
       const [exists] = await getBucket().file(doc.objectPath).exists();
       if (!exists) return res.status(409).json({ message: 'Upload not found in storage. Please retry the upload.' });
+      const [meta] = await getBucket().file(doc.objectPath).getMetadata();
+      const n = Number(meta?.size);
+      if (Number.isFinite(n) && n >= 0) sizeBytes = n;
     } catch (e) {
       logger.warn({ err: e?.message }, 'confirmUpload: storage existence check failed');
     }
@@ -266,6 +277,7 @@ export async function confirmUpload(req, res) {
       status: 'draft',
       uploadedAt: now,
       expiresAt: new Date(now.getTime() + ONE_YEAR_MS),
+      ...(sizeBytes != null ? { sizeBytes } : {}),
     }, { merge: true });
 
     await batch.commit();
