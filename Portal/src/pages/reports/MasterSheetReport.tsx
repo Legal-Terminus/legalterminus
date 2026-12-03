@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/authStore';
-import { AdminRemarksCell, AuditBadge, auditLabel } from '../../components/reports/MatterReviewCells';
+import { AdminRemarksCell, AuditBadge } from '../../components/reports/MatterReviewCells';
+import { auditLabel } from '../../lib/auditLabel';
 import { Link, useNavigate } from 'react-router-dom';
 import { createColumnHelper } from '@tanstack/react-table';
 import { Download } from 'lucide-react';

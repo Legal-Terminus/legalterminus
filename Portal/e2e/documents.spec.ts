@@ -111,3 +111,29 @@ test('#113: a draft can be deleted before submission', async ({ clientPage }) =>
     await expect(clientPage.getByText(file.name)).toHaveCount(0);
   } finally { await deleteMatter(t); }
 });
+
+test('LT #384: an optional Remarks note goes with an upload, from the client and from staff, and both sides see it', async ({ clientPage, adminPage }) => {
+  const t = await createMatter();
+  try {
+    // Client, with a remark.
+    await openDocumentsTab(clientPage, t);
+    const withNote = pdfFile('with-remarks');
+    await clientPage.getByRole('textbox', { name: /Remarks/ }).fill('Bank statement for October only');
+    await clientPage.locator('input[type="file"]').first().setInputFiles(withNote);
+    const clientRow = clientPage.getByTestId('doc-remarks').filter({ hasText: 'Bank statement for October only' });
+    await expect(clientRow).toBeVisible({ timeout: 20_000 });
+    // The box clears for the next upload, and a file without a remark still uploads.
+    await expect(clientPage.getByRole('textbox', { name: /Remarks/ })).toHaveValue('');
+    const plain = pdfFile('no-remarks');
+    await clientPage.locator('input[type="file"]').first().setInputFiles(plain);
+    await expect(clientPage.getByText(plain.name)).toBeVisible({ timeout: 20_000 });
+    await expect(clientPage.getByTestId('doc-remarks')).toHaveCount(1);
+
+    // Staff see the client's remark, and add their own.
+    await openDocumentsTab(adminPage, t);
+    await expect(adminPage.getByTestId('doc-remarks').filter({ hasText: 'Bank statement for October only' })).toBeVisible({ timeout: 20_000 });
+    await adminPage.getByRole('textbox', { name: /Remarks/ }).fill('Working copy, checked against GSTR-2B');
+    await adminPage.locator('input[type="file"]').first().setInputFiles(pdfFile('staff-note'));
+    await expect(adminPage.getByTestId('doc-remarks').filter({ hasText: 'Working copy, checked against GSTR-2B' })).toBeVisible({ timeout: 20_000 });
+  } finally { await deleteMatter(t); }
+});

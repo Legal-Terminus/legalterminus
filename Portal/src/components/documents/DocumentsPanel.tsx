@@ -74,7 +74,7 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents', taskId] });
 
   const upload = useMutation({
-    mutationFn: ({ file, docType }: { file: File; docType?: string }) => uploadDocument(taskId, file, undefined, docType),
+    mutationFn: ({ file, docType, remarks }: { file: File; docType?: string; remarks?: string }) => uploadDocument(taskId, file, undefined, docType, remarks),
     // #113: an upload is now a DRAFT — say so, so the user knows to press Submit.
     onSuccess: () => { invalidate(); toast.success('Document added as a draft — press Submit to send it for review.'); },
     onError: (e: Error) => toast.error(e.message || 'Upload failed.'),
@@ -83,13 +83,13 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
   // #126: upload MANY files in one action. Each file is validated + uploaded
   // individually (a bad one doesn't block the rest) and lands as its own draft.
   const [multiBusy, setMultiBusy] = useState(false);
-  const uploadMany = async (files: File[], docType?: string) => {
+  const uploadMany = async (files: File[], docType?: string, remarks?: string) => {
     setMultiBusy(true);
     let ok = 0; const failed: string[] = [];
     for (const file of files) {
       // uploadDocument validates size + type per file and throws on a bad one, so
       // one invalid file is reported but never blocks the others.
-      try { await uploadDocument(taskId, file, undefined, docType); ok += 1; }
+      try { await uploadDocument(taskId, file, undefined, docType, remarks); ok += 1; }
       catch (e) { failed.push(`${file.name}: ${(e as Error).message || 'upload failed'}`); }
     }
     invalidate();
@@ -193,7 +193,7 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
       <UploadGuidelines workflowType={workflowType} />
 
       {/* Uploader — both roles can add a document (staff on behalf of the client too). */}
-      <Uploader onPick={(files, docType) => uploadMany(files, docType)} busy={upload.isPending || multiBusy} />
+      <Uploader onPick={(files, docType, remarks) => uploadMany(files, docType, remarks)} busy={upload.isPending || multiBusy} isClient={!isStaff} />
 
       {/* #113: DRAFTS — uploaded but not yet submitted. Viewable + deletable here;
           one Submit sends them all for review. */}
@@ -396,9 +396,13 @@ function UploadGuidelines({ workflowType }: { workflowType?: string }) {
 // Common document types (#79) — free text is still allowed via the datalist.
 const COMMON_DOC_TYPES = ['PAN', 'TAN', 'Aadhaar', 'Address Proof', 'Photograph', 'Bank Statement', 'Rent Agreement', 'MOA', 'AOA', 'Board Resolution', 'Invoice', 'Other'];
 
-function Uploader({ onPick, busy }: { onPick: (files: File[], docType?: string) => void; busy: boolean }) {
+function Uploader({ onPick, busy, isClient }: {
+  onPick: (files: File[], docType?: string, remarks?: string) => void; busy: boolean; isClient: boolean;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [docType, setDocType] = useState('');
+  // LT #384: an optional note that goes with every file picked in this upload.
+  const [remarks, setRemarks] = useState('');
   return (
     <div className="card p-4 flex items-end justify-between gap-3 flex-wrap">
       <div className="min-w-0 flex-1">
@@ -417,6 +421,18 @@ function Uploader({ onPick, busy }: { onPick: (files: File[], docType?: string) 
             {COMMON_DOC_TYPES.map((t) => <option key={t} value={t} />)}
           </datalist>
         </label>
+        <label className="block mt-2">
+          <span className="text-xs text-ink-muted">Remarks <span className="text-ink-faint">(optional{isClient ? '' : ' · shown with the document, also to the client once shared'})</span></span>
+          <textarea
+            name="remarks"
+            value={remarks}
+            onChange={(e) => setRemarks(e.target.value)}
+            placeholder="Add a note about this document"
+            maxLength={500}
+            rows={2}
+            className="input-field mt-1 w-full max-w-md"
+          />
+        </label>
       </div>
       <input
         ref={inputRef}
@@ -426,7 +442,7 @@ function Uploader({ onPick, busy }: { onPick: (files: File[], docType?: string) 
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
-          if (files.length) { onPick(files, docType.trim() || undefined); setDocType(''); }
+          if (files.length) { onPick(files, docType.trim() || undefined, remarks.trim() || undefined); setDocType(''); setRemarks(''); }
           e.target.value = ''; // allow re-picking the same file(s)
         }}
       />
@@ -521,6 +537,12 @@ function DocumentCard({
                 secondary. Falls back to just the file name when no type was set. */}
             <p className="text-sm font-medium text-ink truncate">{doc.docType || doc.fileName}</p>
             {doc.docType && <p className="text-[11px] text-ink-faint break-all line-clamp-2 sm:line-clamp-1">{doc.fileName}</p>}
+            {/* LT #384: the uploader's note, under the name. */}
+            {doc.remarks && (
+              <p className="text-xs text-ink-muted mt-0.5 whitespace-pre-line break-words" data-testid="doc-remarks">
+                <span className="font-medium">Remarks:</span> {doc.remarks}
+              </p>
+            )}
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <span className={`badge ${meta.cls} inline-flex items-center gap-1`}>
                 <meta.Icon className="w-3 h-3" /> {meta.label}

@@ -261,3 +261,34 @@ test('#151: a client cannot be assigned as a professional', async () => {
     await deleteUserByEmail(email);
   }
 });
+
+test('LT #381: a user added as Professional is saved and shown as Professional, and editing keeps the role', async ({ adminPage }) => {
+  const email = `e2e-professional-${Date.now()}@legalterminus.test`;
+  const api = await apiAs('admin');
+  try {
+    await adminPage.goto('users/new/member');
+    await adminPage.locator('input[name="name"]').fill('E2E External Professional');
+    await adminPage.locator('input[name="email"]').fill(email);
+    await adminPage.locator('input[name="phone"]').fill('9876500007');
+    await adminPage.locator('input[name="designation"]').fill('Chartered Accountant');
+    await adminPage.getByRole('button', { name: /^Professional External/ }).click();
+    await adminPage.getByRole('button', { name: /create member/i }).click();
+    await expect(adminPage).toHaveURL(/\/users(\?|$)/, { timeout: 15_000 });
+
+    const uid = await findUserByEmail(email);
+    expect(uid).toBeTruthy();
+    expect((await (await api.get(`/api/portal/users/${uid}`)).json()).role).toBe('professional');
+
+    // Editing (here: the designation) must not turn them into a Team Member.
+    await adminPage.goto(`users/edit/member/${uid}`);
+    await adminPage.locator('input[name="designation"]').fill('Company Secretary');
+    await adminPage.getByRole('button', { name: /update member/i }).click();
+    await expect(adminPage).toHaveURL(/\/users(\?|$)/, { timeout: 15_000 });
+    const after = await (await api.get(`/api/portal/users/${uid}`)).json();
+    expect(after.role).toBe('professional');
+    expect(after.designation).toBe('Company Secretary');
+  } finally {
+    await api.dispose();
+    await deleteUserByEmail(email);
+  }
+});

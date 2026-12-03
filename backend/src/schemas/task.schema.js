@@ -43,6 +43,10 @@ export const taskCreateSchema = z.object({
   // the field would be silently stripped and every such deadline would fall
   // back to a duration.
   anchorDate: z.string().trim().max(30).optional(),
+  // LT #385: start a GST return client's matters from an earlier period — a
+  // period key ('2026-07' monthly, '2026-27-Q1' quarterly). The server checks it
+  // against the periods it offers; one matter is created per period up to now.
+  gstStartPeriod: z.string().trim().regex(/^\d{4}-(\d{2}|\d{2}-Q[1-4])$/, 'Choose a starting period from the list.').optional(),
 }).strict().refine(
   (b) => b.paymentStatus === 'not_paid' || typeof b.amountReceived === 'number',
   { message: 'amountReceived is required for part/full payment', path: ['amountReceived'] },
@@ -165,6 +169,7 @@ export const signedUploadUrlSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   contentType: z.string().trim().min(1).max(120),
   docType: z.string().trim().max(100).optional(), // #79: e.g. PAN, TAN, Address proof
+  remarks: z.string().trim().max(500).optional(), // LT #384: optional note shown with the document
 }).strict();
 
 // POST /api/tasks/:taskId/documents/:docId/confirm
@@ -249,6 +254,9 @@ export const adminRemarksSchema = z.object({
 
 // LT #368: mark a matter Audited (true) or Un-audited (false).
 export const auditSchema = z.object({ audited: z.boolean() }).strict();
+
+// LT #386: stop (false) or resume (true) the automatic creation of the client's GST return matters.
+export const gstAutoCreationSchema = z.object({ on: z.boolean() }).strict();
 
 export const filedOnCorrectionSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date as YYYY-MM-DD.")

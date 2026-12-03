@@ -73,7 +73,13 @@ export function splitSecretValues(bookKey, values = {}) {
     .filter(([k]) => fields.includes(k))
     .map(([k, v]) => [k, cleanSecretInput(v)])
     .filter(([, clean]) => clean != null));
-  return { values: rest, secrets };
+  // LT #387: a secret column SENT blank (or null) asks for the saved value to be
+  // removed. Only an edit acts on it; the edit form sends the column only when
+  // the person changed it, so an untouched box still means "no change".
+  const cleared = entries
+    .filter(([k, v]) => fields.includes(k) && (v == null || !String(v).trim()))
+    .map(([k]) => k);
+  return { values: rest, secrets, cleared };
 }
 
 /**

@@ -8371,7 +8371,7 @@ first assignee. Fixed in Ambyflow first (Story 42.39, `3fb7a39`), ported by cont
   Backend 616/616.
   User-visible: yes (staff emails; new template in Settings).
 
-### Reports, payments and documents fixes (2026-11-28, #294, #365, #366, #367, #368, #369, #370, #373) 🔄 In review
+### Reports, payments and documents fixes (2026-11-28, #294, #365, #366, #367, #368, #369, #370, #373) ✅ Released v1.6.0-lt.29
 
 Client tickets of 28 Nov. LT first; Ambyflow port to follow (all but #294, which is LT-only).
 Decisions by the owner on 28 Nov: managers audit too; Master Sheet From/To = Created date; #365,
@@ -8458,3 +8458,48 @@ page components in scope.
   The proper editor (blog in the Portal, Publish button) is the follow-up.
   User-visible: yes. Blog posts have their own titles and previews in search results
   and shared links; the firm has a new publishing path.
+
+### GST schedule, back periods, storage, document remarks and fixes (2026-12-03, #200, #380–#387) 🔄 In review
+
+Client tickets of 1–3 Dec. LT first; Ambyflow port after the LT release. Decisions by the owner on
+3 Dec: GST matters repeat from the client's GST setting only; back periods — only the first needs
+approval; the sheet's edit form shows the saved password, and clearing it removes it.
+- **Found while checking (live data, read-only):** each of the 3 GST clients had two schedules — the
+  client's "GST return filing: Monthly" (#219, opens a matter on the 1st) and the 28 Nov matter's
+  "Repeats: Monthly" (#167, would copy it on 28 Dec) — so from December, two matters a month.
+- **#386 / one schedule:** "Repeats" on a GST return matter now switches the client's GST setting on
+  (`setClientGstFrequency`) and arms no recurrence on the matter; the #167 sweep and the "due"
+  list skip GST return matters. **Stop auto-creation / Resume** on a GST matter's header (admin,
+  manager; `PUT /api/tasks/:id/gst-auto-creation`) switches the client's setting off / on, clears any
+  leftover "Repeats" on their GST matters, and records `GST_AUTO_CREATION` in the history.
+- **#383:** the GST sweep opens a client's matter already approved (`req.gstAutoApprove`, request
+  object only) when the client has an approved GST return matter; `autoApprovedAt` and an
+  "Approved automatically" TASK_APPROVED event are stored. The first one still waits.
+- **#385:** Create Matter offers **Starting month / quarter** for a GST return service (the sheet's
+  linked services). `gstStartPeriod` (validated against `periodOptions`: 24 months / 8 quarters)
+  creates one matter per period up to now, oldest first, each with its `filingPeriod`; periods the
+  client already has (same organisation) are skipped; the first follows the usual rules (payment,
+  approval, "Repeats"), the rest are unpaid and auto-approved; each period of the client's own
+  organisation is claimed in `gstReturnRuns` so the sweep never reopens it.
+- **#387:** GST User ID, GST Pswd and Constitution carry forward on the GST Return Filing sheet: a new
+  row (sync) takes them from the client's latest earlier row; an edit is written to the client's
+  later rows (`carryForwardEdit`). Rows of a client = rows of their GST matters + rows with their
+  GSTIN. The edit form loads the saved password; a password sent blank on an edit removes it.
+- **#382:** the Storage report read a size the upload never stored (all 0). It now lists the storage
+  bucket (`storageUsage.service.js`): totals, files, per-client rollup via `tasks/{taskId}/…`.
+  Uploads also record `sizeBytes` at confirm. Live: 876 files, 418 MB (was shown as 0).
+- **#384:** optional **Remarks** (≤ 500) with a document upload, staff and client; shown under the
+  document's name.
+- **#381:** the user form had no Professional role — professionals were saved as Team Members, and
+  editing one demoted it. Professional added (admin only, as the server already allowed).
+- **#380:** Pay Now also on a NOT-paid matter with an amount due (created with No Payment, amount
+  added later); never on a stopped, rejected or archived matter.
+- **#200:** the red note "To mention someone in the chat, use @ followed by their name." under the
+  Chat box (staff).
+- Also: `auditLabel` moved to `lib/auditLabel.ts` (lint: fast-refresh rule).
+- Tests: `gstSchedule.test.js` (8), `gstCarryForward.test.js` (6), `storageUsage.test.js` (4),
+  payNow and secrets tests updated — backend 647/647. e2e: `gst-schedule.spec.ts` (new) and additions
+  to users, discussion, pay-now, documents, reports-84, gst-return-filing.
+  User-visible: yes.
+- **After release (live data):** clear "Repeats" on the 3 GST matters of 28 Nov (their clients'
+  GST setting is already Monthly) — approved by the owner on 3 Dec.

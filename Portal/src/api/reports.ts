@@ -368,7 +368,9 @@ export interface StorageReport {
   provisioned: number;
   usedPct: number;
   alertLevel: 'ok' | 'warning' | 'critical';
-  perClient: { client: string; bytes: number }[];
+  /** LT #382: number of files in storage. */
+  fileCount: number;
+  perClient: { client: string; bytes: number; files: number }[];
 }
 export const getStorageReport = () => apiFetch<StorageReport>('/api/reports/storage');
 

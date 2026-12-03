@@ -3542,3 +3542,41 @@ event (`COMPLETE_STEP`, `BRANCH_DECISION`, `GOVT_APPROVE`, `CLIENT_APPROVE`) on 
 GST return matter's GSTR-1 / GSTR-3B filing task with no saved date
 (`filingDateMissingFor`, matched in authored order like the tags and the sheet);
 `checkFilingDate` refuses removing the date of a completed filing task.
+
+## GST return matters: one schedule, back periods, carry-forward (#380–#387, 2026-12-03)
+
+**One schedule per client.** GST return matters repeat only from the client's `gstReturnFrequency`
+(#219 sweep, `gstReturns.service.js`). A GST return matter (a service linked to the GST Return
+Filing sheet, `gstReturnServiceKeys()`) never stores `recurrence`: "Repeats" at creation calls
+`setClientGstFrequency` (gstSchedule.service.js) instead, and `runRecurringSweep` /
+`listRecurringDue` filter GST return matters out. Reason: both schedules were on for every GST
+client, so each month would have produced two matters. `PUT /api/tasks/:id/gst-auto-creation {on}`
+(admin, manager) is the Stop / Resume switch; it writes the client's setting (restarting
+`gstReturnFrequencySetAt`, so nothing back-dated opens) and an event on the matter.
+
+**Approval (#383).** `createTask` reads `req.gstAutoApprove` — set only by the GST sweep and the
+back-period creation on the request object, never from the body (the schema is strict) — and then
+skips the no-payment approval gate, stamping `autoApprovedAt` and a TASK_APPROVED event. The sweep
+sets it when `clientHasApprovedGstMatter` (any GST return matter of the client not pending / rejected).
+
+**Back periods (#385).** `gstStartPeriod` on `POST /api/tasks` → `createGstBackPeriods`: periods from
+`backPeriods(frequency, startKey, indiaDate())` (the sheet's `periodOptions`, so the same 24 / 8
+choices), minus those the client already has for the same organisation (period of a hand-opened
+matter = `periodObjectOf`, plus `gstReturnRuns` for the client's own organisation). Each period is
+created through `createTask` with `req.gstFilingPeriod`, like the sweep; the first with the
+request's body, the rest unpaid and auto-approved. Response: `{ id, created[], skipped[] }`.
+
+**Sheet carry-forward (#387).** Pure rules in `gstReturnSheet.service.js` (`periodRank`, which orders
+months and FY quarters by their last month; `carryForwardFor`; `laterRows`); I/O in
+`gstReturnSheetSync.service.js`: new rows take `gst_user_id`, `constitution` and the sealed
+`gst_password` from the client's latest earlier row; `carryForwardEdit` (called by `updateRecord`)
+writes an edit to the later rows. A client's rows = rows linked to any of their matters + rows with
+their GSTIN. `splitSecretValues` returns `cleared` (a secret column sent blank); only `updateRecord`
+acts on it (FieldValue.delete). The edit form sends the password only when changed.
+
+**Storage report (#382).** Measured from the bucket (`getFiles`), not from document records — the
+browser uploads straight to storage, so records never had a size. `storageUsage.service.js` is pure
+(objects + task→client map in, totals out). `confirmUpload` now also stores `sizeBytes`.
+
+**Smaller.** Document `remarks` (#384, ≤ 500, set at signed-upload-url); Pay Now for `not_paid`
+matters with an amount due (#380, `payNowRefusal`); Professional in the user form (#381).

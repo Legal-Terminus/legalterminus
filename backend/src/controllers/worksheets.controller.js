@@ -9,7 +9,8 @@ import {
 } from '../services/worksheetEngine.service.js';
 import { loadWorksheetStaff } from '../services/worksheetStaff.service.js';
 import { runWorksheetReminderSweep } from '../services/worksheetReminders.service.js';
-import { syncSheetFromMatters, waitForSheetSync } from '../services/gstReturnSheetSync.service.js';
+import { syncSheetFromMatters, waitForSheetSync, carryForwardEdit } from '../services/gstReturnSheetSync.service.js';
+import { CARRY_FIELDS, CARRY_SECRET } from '../services/gstReturnSheet.service.js';
 import { invalidateGstReturnServiceKeys } from '../services/gstMatterTags.service.js';
 import { matterOwnedDateFields, matterIdentityOf, checkMatterLink } from '../services/gstReturnSheet.service.js';
 import {
@@ -326,15 +327,26 @@ export async function updateRecord(req, res) {
         }
       }
       const sealed = secretWrites(sheet.book, { values, existingSecrets: rec.data.secrets, incoming: split.secrets });
+      // LT #387: a password box emptied and saved removes the saved password.
+      for (const f of split.cleared) delete sealed.secrets[f];
       tx.update(rec.ref, {
         values: sealed.values, recordKey, reminderDue: reminderDueFor(sheet.book, fields, values),
         ...Object.fromEntries(Object.entries(sealed.secrets).map(([f, v]) => [`secrets.${f}`, v])),
+        ...Object.fromEntries(split.cleared.map((f) => [`secrets.${f}`, FieldValue.delete()])),
         ...(sheets ? { sheets } : {}),
         ...matterLink(sheet, patch),
         updatedAt: now, updatedBy: req.user.uid,
       });
       return rec.ref;
     });
+    // LT #387: the client's GST User ID, password and constitution, changed
+    // here, are carried to the client's rows for later periods.
+    if (BOOKS[sheet.book]?.sync) {
+      const values = Object.fromEntries(CARRY_FIELDS.filter((f) => f in patch).map((f) => [f, patch[f] ?? null]));
+      const secret = CARRY_SECRET in split.secrets ? split.secrets[CARRY_SECRET]
+        : split.cleared.includes(CARRY_SECRET) ? '' : undefined;
+      await carryForwardEdit(db, sheet.book, ref.id, { values, secret });
+    }
     const saved = await ref.get();
     const data = serialize(saved, fields);
     res.json({ ...data, matters: await matterLabels(db, fields, [data]) });

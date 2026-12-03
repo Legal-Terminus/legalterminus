@@ -33,7 +33,9 @@ import { getDb } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
 import { BOOKS, SHEETS } from '../config/worksheetDefinitions.js';
 import { resolveSheet, sheetRecordKey } from './worksheetEngine.service.js';
-import { deriveRow, mergeDerived, withAuthoredOrder, pickMatterRow, rowFitsMatter } from './gstReturnSheet.service.js';
+import { deriveRow, mergeDerived, withAuthoredOrder, pickMatterRow, rowFitsMatter,
+  carryForwardFor, laterRows, periodRank, CARRY_SECRET } from './gstReturnSheet.service.js';
+import { openSecret, sealSecret } from './worksheetSecrets.service.js';
 import { getCompiledById } from './workflowDefinitions.service.js';
 import { manualFilingDatesFrom } from './gstMatterTags.service.js';
 
@@ -219,6 +221,19 @@ async function syncPage(db, bookKey, book, sheetFor, docs, manualFrom) {
     if (free) { p.row = free; adopted.add(free.id); }
   }
 
+  // LT #387: a NEW row starts with the client's GST User ID, password and
+  // constitution from their latest earlier row, so they are typed once.
+  const fresh = plans.filter((p) => !p.row);
+  if (fresh.length) {
+    const rowsOf = await clientRows(db, bookKey, {
+      clientUids: fresh.map((p) => p.task.clientUid), gstins: fresh.map((p) => p.next.gstin), linked: null,
+    });
+    for (const p of fresh) {
+      const rows = rowsOf(p.task.clientUid, p.next.gstin).map((d) => d.data());
+      p.carry = carryForwardFor(periodRank(p.next.period), rows);
+    }
+  }
+
   // Merge, then make sure no two rows end up with the same key.
   for (const p of plans) {
     const d = p.row?.data();
@@ -253,9 +268,12 @@ async function syncPage(db, bookKey, book, sheetFor, docs, manualFrom) {
   }
   for (const p of plans) {
     if (!p.row) {
-      const values = Object.fromEntries(Object.entries(p.merge.values).filter(([, v]) => v != null));
+      const values = Object.fromEntries(Object.entries({ ...p.merge.values, ...(p.carry?.values ?? {}) }).filter(([, v]) => v != null));
+      const from = p.carry?.secretFrom;
+      const plain = from ? (openSecret(from.secrets?.[CARRY_SECRET]) ?? (from.values?.[CARRY_SECRET] || null)) : null;
       batch.set(db.collection(RECORDS).doc(), {
         module: book.module, book: bookKey, sheets: [p.sheet.key], values, derived: p.merge.derived, recordKey: p.key,
+        ...(plain ? { secrets: { [CARRY_SECRET]: sealSecret(plain) } } : {}),
         sourceMatterId: p.task.id, images: {}, reminderDue: null, remindersSent: {},
         createdAt: p.task.createdAt ?? nowIso, createdBy: ACTOR, updatedAt: nowIso, updatedBy: ACTOR, source: 'matter',
       });
@@ -276,4 +294,76 @@ async function syncPage(db, bookKey, book, sheetFor, docs, manualFrom) {
   }
   if (ops) await batch.commit();
   return { created, updated };
+}
+
+/**
+ * LT #387 — one client's rows of the GST book: the rows linked to any of the
+ * client's GST matters, and the rows with the client's GSTIN (typed or
+ * uploaded ones). Returns a lookup (clientUid, gstin) → [row doc], de-duplicated.
+ */
+async function clientRows(db, bookKey, { clientUids, gstins }) {
+  const uids = [...new Set(clientUids.filter(Boolean))];
+  const matterClient = new Map();
+  for (const part of chunks(uids, 30)) {
+    const snap = await db.collection('tasks').where('clientUid', 'in', part).get();
+    for (const d of snap.docs) matterClient.set(d.id, d.data().clientUid);
+  }
+  const byMatter = await recordsWhereIn(db, bookKey, 'sourceMatterId', [...matterClient.keys()]);
+  const byGstin = await recordsWhereIn(db, bookKey, 'values.gstin', gstins.filter(Boolean));
+  const byClient = new Map();
+  for (const [matterId, docs] of byMatter) {
+    const uid = matterClient.get(matterId);
+    byClient.set(uid, [...(byClient.get(uid) ?? []), ...docs]);
+  }
+  return (clientUid, gstin) => {
+    const seen = new Set();
+    return [...(byClient.get(clientUid) ?? []), ...(gstin ? byGstin.get(gstin) ?? [] : [])]
+      .filter((d) => (seen.has(d.id) ? false : seen.add(d.id)));
+  };
+}
+
+/**
+ * LT #387 — an edit of a row's GST User ID, password or constitution is carried
+ * to the same client's rows for LATER periods (earlier ones keep what they
+ * had). `changed`: { values: { field: value | null }, secret: plain | '' | undefined }
+ * — '' removes the password. Returns how many rows were updated. Never throws.
+ */
+export async function carryForwardEdit(db, bookKey, recordId, changed) {
+  try {
+    const fields = Object.keys(changed?.values ?? {});
+    if (!fields.length && changed?.secret === undefined) return 0;
+    const snap = await db.collection(RECORDS).doc(recordId).get();
+    if (!snap.exists) return 0;
+    const row = snap.data();
+    const rank = periodRank(row.values?.period);
+    if (rank == null) return 0;
+    let clientUid = null;
+    if (row.sourceMatterId) {
+      const t = await db.collection('tasks').doc(row.sourceMatterId).get();
+      clientUid = t.exists ? t.data().clientUid ?? null : null;
+    }
+    const gstin = row.values?.gstin || null;
+    if (!clientUid && !gstin) return 0;
+    const rowsOf = await clientRows(db, bookKey, { clientUids: [clientUid], gstins: [gstin] });
+    const later = laterRows(rank, rowsOf(clientUid, gstin).filter((d) => d.id !== recordId).map((d) => ({ doc: d, data: d.data() })))
+      .map((x) => x.doc ?? x);
+    if (!later.length) return 0;
+    const now = new Date().toISOString();
+    const batch = db.batch();
+    for (const d of later) {
+      const update = { updatedAt: now, updatedBy: 'system:gst-carry-forward' };
+      for (const f of fields) update[`values.${f}`] = changed.values[f] == null || changed.values[f] === '' ? FieldValue.delete() : changed.values[f];
+      if (changed.secret !== undefined) {
+        update[`secrets.${CARRY_SECRET}`] = changed.secret === '' ? FieldValue.delete() : sealSecret(changed.secret);
+        update[`values.${CARRY_SECRET}`] = FieldValue.delete();
+      }
+      batch.update(d.ref, update);
+    }
+    await batch.commit();
+    logger.info({ book: bookKey, recordId, rows: later.length, fields, password: changed.secret !== undefined }, 'LT #387 carried GST details to later periods');
+    return later.length;
+  } catch (err) {
+    logger.warn({ err, recordId }, 'LT #387 could not carry GST details to later periods');
+    return 0;
+  }
 }
