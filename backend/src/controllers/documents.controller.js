@@ -8,6 +8,7 @@ import { notifyClientDocumentsSubmitted } from '../services/documentSubmitNotify
 import { resolveClientMessageRecipients } from '../services/discussionRecipients.service.js';
 import { renderTemplate } from '../services/emailTemplates.service.js';
 import { sendTemplatedEmail } from '../services/emailService.js';
+import { isTallyBackupName, TALLY_BACKUP_CONTENT_TYPE } from '../../../shared/documents/tallyBackup.js';
 
 /**
  * Document Cycle (E-05) — signed-URL upload, review, and re-upload.
@@ -176,8 +177,11 @@ export async function createSignedUploadUrl(req, res) {
     const task = await loadAuthorizedTask(req, res, taskId);
     if (!task) return;
 
-    if (!ALLOWED_CONTENT_TYPES.has(contentType)) {
-      return res.status(400).json({ message: 'Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP, RAR.' });
+    // LT #373: a Tally backup (TDBK1800_10011.001 …) is allowed BY NAME only,
+    // as a plain binary — no other .001 or untyped file gets through.
+    const tallyBackup = contentType === TALLY_BACKUP_CONTENT_TYPE && isTallyBackupName(fileName);
+    if (!ALLOWED_CONTENT_TYPES.has(contentType) && !tallyBackup) {
+      return res.status(400).json({ message: 'Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP, RAR, and Tally backups (TBK / TDBK).' });
     }
 
     const docId = randomUUID();

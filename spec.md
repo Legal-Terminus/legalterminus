@@ -140,6 +140,7 @@ A client uploads a required document for a workflow step. The team member review
 4. **Given** a team member approves a document, **Then** the document status changes to `approved` and the step can proceed.
 5. **Given** no document is uploaded for a required step, **Then** the step cannot be marked complete by the team member.
 5a. **Given** staff or a client upload documents, **Then** they may type an optional **Remarks** note with the upload (up to 500 characters); it shows with each document picked in that upload, to everyone who can see the document (a staff document's remark reaches the client only once the document is shared). Uploads without a remark work as before (#384).
+5b. **Given** staff or a client upload a **Tally backup** — a file named the way Tally names one (`TDBK1800_<company>.001`, `TSDBK…`, `TBK1800_…`, `TBK900….001`, parts `.002` …) — **Then** it is accepted like a .zip / .rar (stored and downloaded, never opened). Any other `.001` file is refused (#373, firm 3 Dec 2026).
 6. **Given** a document has been stored for 1 year, **Then** the system triggers auto-deletion, notifies the client 30 days in advance to download, and offers a paid storage extension.
 
 ---

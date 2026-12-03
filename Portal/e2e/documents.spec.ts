@@ -137,3 +137,15 @@ test('LT #384: an optional Remarks note goes with an upload, from the client and
     await expect(adminPage.getByTestId('doc-remarks').filter({ hasText: 'Working copy, checked against GSTR-2B' })).toBeVisible({ timeout: 20_000 });
   } finally { await deleteMatter(t); }
 });
+
+test('LT #373: a client uploads a Tally backup (TDBK1800_….001); it lands like any document', async ({ clientPage }) => {
+  const t = await createMatter();
+  try {
+    await openDocumentsTab(clientPage, t);
+    const name = `TDBK1800_0${Date.now() % 100000}.001`;
+    await clientPage.locator('input[type="file"]').first().setInputFiles({
+      name, mimeType: '', buffer: Buffer.from('Tally backup bytes for the e2e run'),
+    });
+    await expect(clientPage.getByText(name)).toBeVisible({ timeout: 20_000 });
+  } finally { await deleteMatter(t); }
+});

@@ -8459,7 +8459,7 @@ page components in scope.
   User-visible: yes. Blog posts have their own titles and previews in search results
   and shared links; the firm has a new publishing path.
 
-### GST schedule, back periods, storage, document remarks and fixes (2026-12-03, #200, #380–#387) 🔄 In review
+### GST schedule, back periods, storage, document remarks and fixes (2026-12-03, #200, #380–#387) ✅ Released v1.6.0-lt.31
 
 Client tickets of 1–3 Dec. LT first; Ambyflow port after the LT release. Decisions by the owner on
 3 Dec: GST matters repeat from the client's GST setting only; back periods — only the first needs
@@ -8503,3 +8503,14 @@ approval; the sheet's edit form shows the saved password, and clearing it remove
   User-visible: yes.
 - **After release (live data):** clear "Repeats" on the 3 GST matters of 28 Nov (their clients'
   GST setting is already Monthly) — approved by the owner on 3 Dec.
+
+### Tally backup files in Documents (2026-12-03, #373 follow-up) 🔄 In review
+
+The firm's rejected file `TDBK1800_010011.001` is a TallyPrime backup: Tally names one-time backups
+`TDBK1800_<company no>.001` (Release 7.0+; `TSDBK` scheduled; `TBK1800_` ≤ 6.2; `TBK900` ERP 9).
+Our 3 Dec reply (split archive / possible virus) was wrong for this file. Allowed BY NAME only —
+`shared/documents/tallyBackup.js` (`isTallyBackupName`), used by the Portal and by
+`createSignedUploadUrl`: a Tally name uploads as `application/octet-stream`; octet-stream is not on
+the general allow-list, so no other `.001` or untyped file is accepted. Size limit stays 10 MB.
+Tests: `tallyBackup.test.js` (3); e2e matter-payments-docs (API allow / refuse), documents (client
+upload). User-visible: yes.

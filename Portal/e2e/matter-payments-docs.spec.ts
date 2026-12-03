@@ -39,6 +39,15 @@ test('#77: upload allow-list accepts Excel content types; rejects unknown', asyn
     data: { fileName: 'evil.exe', contentType: 'application/x-msdownload' },
   });
   expect(bad.status()).toBe(400);
+  // LT #373: a Tally backup is allowed by its name; any other .001 (or binary) is not.
+  for (const fileName of ['TDBK1800_010011.001', 'TSDBK1800_10000.002', 'TBK900.001']) {
+    const res = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, { data: { fileName, contentType: 'application/octet-stream' } });
+    expect(res.ok(), `${fileName} should be allowed`).toBeTruthy();
+  }
+  for (const fileName of ['archive.001', 'evil.exe']) {
+    const res = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, { data: { fileName, contentType: 'application/octet-stream' } });
+    expect(res.status(), `${fileName} should be refused`).toBe(400);
+  }
   await api.dispose();
 });
 

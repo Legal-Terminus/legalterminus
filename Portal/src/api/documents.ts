@@ -3,6 +3,7 @@ import { auth } from '../lib/firebase';
 import { getIdToken } from 'firebase/auth';
 import { openBlobNative, shareBlobNative } from '../lib/native';
 import { whileBusy } from '../lib/updateGuard';
+import { isTallyBackupName, TALLY_BACKUP_CONTENT_TYPE } from '@shared/documents/tallyBackup.js';
 
 /**
  * Document Cycle API (E-05). Upload is a two-step signed-URL flow: ask the backend
@@ -51,7 +52,8 @@ export const ALLOWED_DOC_TYPES = [
   'text/csv', 'application/json', 'text/plain', 'application/zip', // #219
   'application/vnd.rar', // #373
 ];
-export const ALLOWED_DOC_EXT = '.pdf,.jpg,.jpeg,.png,.docx,.xlsx,.xls,.csv,.json,.txt,.zip,.rar';
+// LT #373: Tally backups end .001, .002 … — the picker lists those; the name check is below.
+export const ALLOWED_DOC_EXT = '.pdf,.jpg,.jpeg,.png,.docx,.xlsx,.xls,.csv,.json,.txt,.zip,.rar,.001,.002,.003,.004,.005';
 export const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
 /** MIME by extension — the fallback when the browser gives an empty/wrong
@@ -80,6 +82,8 @@ const TYPED_BY_EXTENSION = new Set(['csv', 'json', 'txt', 'zip', 'rar']);
 /** Prefer the browser's MIME if it's on the allow-list; otherwise resolve from
  *  the file extension. Returns '' when neither is recognized. */
 export function effectiveContentType(file: File): string {
+  // LT #373: a Tally backup (by its name) goes up as a plain binary.
+  if (isTallyBackupName(file.name)) return TALLY_BACKUP_CONTENT_TYPE;
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   if (TYPED_BY_EXTENSION.has(ext)) return EXT_TO_MIME[ext];
   if (ALLOWED_DOC_TYPES.includes(file.type)) return file.type;
@@ -124,8 +128,8 @@ async function uploadDocumentNow(
   // Some browsers report an empty/incorrect MIME for legacy .xls — resolve an
   // effective content type from the extension so those still upload (#77).
   const contentType = effectiveContentType(file);
-  if (!ALLOWED_DOC_TYPES.includes(contentType)) {
-    throw new Error('Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP, RAR.');
+  if (!ALLOWED_DOC_TYPES.includes(contentType) && !(contentType === TALLY_BACKUP_CONTENT_TYPE && isTallyBackupName(file.name))) {
+    throw new Error('Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP, RAR, and Tally backups (TBK / TDBK).');
   }
 
   // Step 1 — signed PUT URL + a pre-created metadata doc.
