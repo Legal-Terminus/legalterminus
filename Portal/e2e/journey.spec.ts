@@ -3,7 +3,7 @@ import {
   createMatter, deleteMatter, currentStep, assignStep, getMatter,
   getDefinitionForMatter, firstPlainStep, advanceUntil,
 } from './api';
-import { openMatter, openDocumentsTab, pdfFile } from './helpers';
+import { openMatter, openDocumentsTab, pdfFile, uploadViaPanel } from './helpers';
 
 /**
  * Flagship LIFECYCLE journey — one fresh matter traced across roles, then deleted.
@@ -30,7 +30,7 @@ test.describe.serial('matter lifecycle across roles', () => {
   test('2. client uploads a document on their service', async ({ clientPage }) => {
     await openDocumentsTab(clientPage, taskId);
     const file = pdfFile('journey');
-    await clientPage.locator('input[type="file"]').first().setInputFiles(file);
+    await uploadViaPanel(clientPage, file);
     await expect(clientPage.getByText(/awaiting review|uploaded/i)).toBeVisible();
     // #113 (7cf42103): an upload lands as a DRAFT — the client must press Submit
     // before it becomes reviewable. Without this the doc stays "Draft" forever.

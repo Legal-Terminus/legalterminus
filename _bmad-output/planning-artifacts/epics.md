@@ -8503,3 +8503,33 @@ approval; the sheet's edit form shows the saved password, and clearing it remove
   User-visible: yes.
 - **After release (live data):** clear "Repeats" on the 3 GST matters of 28 Nov (their clients'
   GST setting is already Monthly) — approved by the owner on 3 Dec.
+
+### Worksheets from matters, professional as client, remarks required, one GST service (2026-12-04, #394, #393, #384, #386) 🔄 In review
+
+Client tickets / follow-ups of 3–4 Dec. Decisions by the owner on 4 Dec: #394 fills client + matter data
+(not step-based columns); a trademark matter fills TM Master only. The Tally-backup change for #373 was
+built and withdrawn the same day (owner, after talking to the firm; PR #392 closed unmerged).
+- **#394:** every register other than GST Return Filing that links a service now fills itself from the
+  matters and clients (`matterSheet.service.js` rules, `matterSheetSync.service.js`; run when a sheet is
+  opened, ≤ every 15 s, under the GST sheet's lock doc). One row per matter in the first sheet of the
+  register that links its service; GST return services never fill the GST Registration sheet. Cells:
+  client / company / trade name, PAN, GSTIN, state, address, mobile, email, constitution / entity /
+  organisation type and status mapped to the column's own choices, Matter link. Last change wins
+  (`derived`); typed rows with the same record key are adopted; a key held by another row is left off.
+  Every run re-derives all the register's matters (≤ 1000), so existing matters and client edits are
+  covered without triggers. Live today: Trademark 53, Incorporation 13, GST Registration 9, Udyam 7.
+- **#393:** a professional who is a matter's client (#179) acts as that matter's client:
+  `professionalAsMatterClient` (before `denyReadOnlyRoles` on the matter routes) sets the role to
+  `client` for `/:taskId…` requests whose matter has `clientUid` = the professional; their list adds
+  `clientUid == uid`; `getTask` returns `viewerRole: 'client'` and the matter page uses it. Elsewhere
+  they stay view-only. (Live: no matter has a professional as client yet.)
+- **#384 follow-up:** Document type removed from the upload box; files are chosen first and REQUIRED
+  Remarks sit below them (schema `min(1)`, server refuses); submit refuses drafts without remarks
+  (`409 REMARKS_REQUIRED`); `PATCH /documents/:docId/remarks` adds remarks to an older draft; re-upload
+  asks for remarks; remarks shown highlighted.
+- **#386 follow-up:** the All Matters Service filter groups by `serviceKey` (label: catalog name), so
+  monthly GST matters are one "GST Return Filing" option.
+- Tests: `matterSheet.test.js` (5), `professionalAsClient.test.js` (4); e2e `matter-sheets.spec.ts`
+  (new), additions to professional-access, matters, documents; all document upload specs updated for
+  required remarks (`uploadViaPanel`).
+  User-visible: yes.

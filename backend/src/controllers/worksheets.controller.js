@@ -10,6 +10,7 @@ import {
 import { loadWorksheetStaff } from '../services/worksheetStaff.service.js';
 import { runWorksheetReminderSweep } from '../services/worksheetReminders.service.js';
 import { syncSheetFromMatters, waitForSheetSync, carryForwardEdit } from '../services/gstReturnSheetSync.service.js';
+import { syncBookFromMatters, syncsFromMatters } from '../services/matterSheetSync.service.js';
 import { CARRY_FIELDS, CARRY_SECRET } from '../services/gstReturnSheet.service.js';
 import { invalidateGstReturnServiceKeys } from '../services/gstMatterTags.service.js';
 import { matterOwnedDateFields, matterIdentityOf, checkMatterLink } from '../services/gstReturnSheet.service.js';
@@ -222,6 +223,16 @@ export async function listRecords(req, res) {
       if (run?.skipped === 'locked') {
         const done = await waitForSheetSync(sheet.book).catch(() => false);
         if (!done) logger.warn({ sheet: sheet.key }, '#279 sheet sync still running; showing stored rows');
+      }
+    }
+    // LT #394: every other register linked to services fills from its matters
+    // and clients the same way (matterSheetSync.service.js).
+    if (!cursor && !BOOKS[sheet.book]?.sync && syncsFromMatters(sheet.book, ctx.config)) {
+      const run = await syncBookFromMatters({ bookKey: sheet.book, config: ctx.config })
+        .catch((err) => { logger.warn({ err, sheet: sheet.key }, 'LT #394 register sync failed; showing stored rows'); return null; });
+      if (run?.skipped === 'locked') {
+        const done = await waitForSheetSync(sheet.book).catch(() => false);
+        if (!done) logger.warn({ sheet: sheet.key }, 'LT #394 register sync still running; showing stored rows');
       }
     }
     let q = db.collection(RECORDS).where('sheets', 'array-contains', sheet.key)

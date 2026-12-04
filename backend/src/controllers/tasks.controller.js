@@ -1689,12 +1689,15 @@ export async function listTasks(req, res) {
     // OR two fields in one query, so fetch both and merge — the same approach
     // the team_member branch above uses. Volumes per professional are small.
     if (role === 'professional') {
-      const [named, extra] = await Promise.all([
+      // LT #393: plus the matters raised in the professional's own name (#179),
+      // where they are the client — those open with the client's access.
+      const [named, extra, own] = await Promise.all([
         db.collection('tasks').where('professionalUid', '==', uid).get(),
         db.collection('tasks').where('additionalProfessionalUids', 'array-contains', uid).get(),
+        db.collection('tasks').where('clientUid', '==', uid).get(),
       ]);
       const byId = new Map();
-      for (const snap of [named, extra]) {
+      for (const snap of [named, extra, own]) {
         snap.docs.forEach((d) => byId.set(d.id, { id: d.id, ...d.data() }));
       }
       let rows = [...byId.values()];
@@ -1982,7 +1985,8 @@ export async function getTask(req, res) {
     // are dropped from the client's step list.
     if (req.user.role === 'client') {
       const visible = await clientVisibleStepSet(full);
-      return res.json(projectTaskForClient(full, visible));
+      // LT #393: tell the Portal a professional is viewing their own matter as its client.
+      return res.json({ ...projectTaskForClient(full, visible), ...(req.user.actingAsClient ? { viewerRole: 'client' } : {}) });
     }
     // Staff view (#48): resolve assignee UIDs → names server-side so EVERY staff
     // role (incl. team members, who don't fetch the user list) sees the real

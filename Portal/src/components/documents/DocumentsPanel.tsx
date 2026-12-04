@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import {
   getDocuments, uploadDocument, openDocument, reviewDocument,
-  submitDocuments, deleteDocument, downloadDocumentsZip, setDocumentVisibility,
+  submitDocuments, deleteDocument, downloadDocumentsZip, setDocumentVisibility, setDocumentRemarks,
   ALLOWED_DOC_EXT, type TaskDocument, type DocumentStatus,
 } from '../../api/documents';
 import { useToast } from '../common/toastContext';
@@ -74,7 +74,7 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents', taskId] });
 
   const upload = useMutation({
-    mutationFn: ({ file, docType, remarks }: { file: File; docType?: string; remarks?: string }) => uploadDocument(taskId, file, undefined, docType, remarks),
+    mutationFn: ({ file, remarks }: { file: File; remarks: string }) => uploadDocument(taskId, file, undefined, undefined, remarks),
     // #113: an upload is now a DRAFT — say so, so the user knows to press Submit.
     onSuccess: () => { invalidate(); toast.success('Document added as a draft — press Submit to send it for review.'); },
     onError: (e: Error) => toast.error(e.message || 'Upload failed.'),
@@ -83,19 +83,20 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
   // #126: upload MANY files in one action. Each file is validated + uploaded
   // individually (a bad one doesn't block the rest) and lands as its own draft.
   const [multiBusy, setMultiBusy] = useState(false);
-  const uploadMany = async (files: File[], docType?: string, remarks?: string) => {
+  const uploadMany = async (files: File[], remarks: string): Promise<boolean> => {
     setMultiBusy(true);
     let ok = 0; const failed: string[] = [];
     for (const file of files) {
       // uploadDocument validates size + type per file and throws on a bad one, so
       // one invalid file is reported but never blocks the others.
-      try { await uploadDocument(taskId, file, undefined, docType, remarks); ok += 1; }
+      try { await uploadDocument(taskId, file, undefined, undefined, remarks); ok += 1; }
       catch (e) { failed.push(`${file.name}: ${(e as Error).message || 'upload failed'}`); }
     }
     invalidate();
     setMultiBusy(false);
     if (ok) toast.success(ok === 1 ? 'Document added as a draft — press Submit.' : `${ok} documents added as drafts — press Submit.`);
     if (failed.length) toast.error(`${failed.length} file(s) skipped. ${failed.slice(0, 2).join(' · ')}${failed.length > 2 ? '…' : ''}`);
+    return ok > 0;
   };
 
   // #113: submit all drafts for review.
@@ -127,6 +128,8 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
 
   // #113: drafts are staged separately from documents already under review.
   const drafts = docs.filter((d) => d.status === 'draft');
+  // LT #384: a draft without remarks (uploaded before they were required) must get them first.
+  const draftsWithoutRemarks = drafts.filter((d) => !(d.remarks ?? '').trim()).length;
   // #131: every version (approved / re-submitted / rejected / pending) stays in the
   // main list during the matter — shown in CHRONOLOGICAL order so a document's
   // progression reads top-to-bottom. Superseded versions only move to Version
@@ -193,7 +196,7 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
       <UploadGuidelines workflowType={workflowType} />
 
       {/* Uploader — both roles can add a document (staff on behalf of the client too). */}
-      <Uploader onPick={(files, docType, remarks) => uploadMany(files, docType, remarks)} busy={upload.isPending || multiBusy} isClient={!isStaff} />
+      <Uploader onUpload={uploadMany} busy={upload.isPending || multiBusy} isClient={!isStaff} />
 
       {/* #113: DRAFTS — uploaded but not yet submitted. Viewable + deletable here;
           one Submit sends them all for review. */}
@@ -207,10 +210,16 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
               <p className="text-xs text-ink-muted mt-0.5">
                 Review them below, then submit. You can delete a draft if it was added by mistake.
               </p>
+              {draftsWithoutRemarks > 0 && (
+                <p className="text-xs font-medium text-red-600 mt-1" data-testid="drafts-need-remarks">
+                  Add remarks to {draftsWithoutRemarks === 1 ? 'the draft' : `${draftsWithoutRemarks} drafts`} below before submitting.
+                </p>
+              )}
             </div>
             <button
               onClick={() => submit.mutate()}
-              disabled={submit.isPending}
+              disabled={submit.isPending || draftsWithoutRemarks > 0}
+              title={draftsWithoutRemarks > 0 ? 'Add remarks to every draft first' : undefined}
               className="btn-primary shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {submit.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -331,7 +340,7 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
               taskId={taskId}
               isStaff={isStaff}
               onChanged={invalidate}
-              onReupload={(f) => upload.mutate({ file: f, docType: d.docType ?? undefined })}
+              onReupload={(f, remarks) => upload.mutate({ file: f, remarks })}
               reuploading={upload.isPending}
               // #113/#128: an admin may still remove a submitted doc; a client
               // gets no delete on a submitted document (view/download only).
@@ -393,66 +402,89 @@ function UploadGuidelines({ workflowType }: { workflowType?: string }) {
 
 /* ── Uploader ──────────────────────────────────────────────────────────────── */
 
-// Common document types (#79) — free text is still allowed via the datalist.
-const COMMON_DOC_TYPES = ['PAN', 'TAN', 'Aadhaar', 'Address Proof', 'Photograph', 'Bank Statement', 'Rent Agreement', 'MOA', 'AOA', 'Board Resolution', 'Invoice', 'Other'];
-
-function Uploader({ onPick, busy, isClient }: {
-  onPick: (files: File[], docType?: string, remarks?: string) => void; busy: boolean; isClient: boolean;
+/**
+ * The upload box. LT #384 (firm, 3 Dec): no Document type; files are chosen
+ * first and listed, the REQUIRED Remarks box sits below them, and Upload sends
+ * them all with those remarks (each file lands as its own draft).
+ */
+function Uploader({ onUpload, busy, isClient }: {
+  onUpload: (files: File[], remarks: string) => Promise<boolean>; busy: boolean; isClient: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [docType, setDocType] = useState('');
-  // LT #384: an optional note that goes with every file picked in this upload.
+  const [files, setFiles] = useState<File[]>([]);
   const [remarks, setRemarks] = useState('');
+  const [tried, setTried] = useState(false);
+  const missing = !remarks.trim();
+  const send = async () => {
+    setTried(true);
+    if (!files.length || missing) return;
+    if (await onUpload(files, remarks.trim())) { setFiles([]); setRemarks(''); setTried(false); }
+  };
   return (
-    <div className="card p-4 flex items-end justify-between gap-3 flex-wrap">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-ink">Upload a document</p>
-        <p className="text-xs text-ink-muted mt-0.5 mb-2">PDF, JPG, PNG, DOCX, Excel, CSV, JSON, TXT, ZIP or RAR · max 10MB · select multiple files at once</p>
-        <label className="block">
-          <span className="text-xs text-ink-muted">Document type <span className="text-ink-faint">(e.g. PAN, TAN, Address proof)</span></span>
-          <input
-            list="doc-type-options"
-            value={docType}
-            onChange={(e) => setDocType(e.target.value)}
-            placeholder="Document type"
-            className="input-field mt-1 max-w-xs"
-          />
-          <datalist id="doc-type-options">
-            {COMMON_DOC_TYPES.map((t) => <option key={t} value={t} />)}
-          </datalist>
-        </label>
-        <label className="block mt-2">
-          <span className="text-xs text-ink-muted">Remarks <span className="text-ink-faint">(optional{isClient ? '' : ' · shown with the document, also to the client once shared'})</span></span>
-          <textarea
-            name="remarks"
-            value={remarks}
-            onChange={(e) => setRemarks(e.target.value)}
-            placeholder="Add a note about this document"
-            maxLength={500}
-            rows={2}
-            className="input-field mt-1 w-full max-w-md"
-          />
-        </label>
+    <div className="card p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-ink">Upload a document</p>
+          <p className="text-xs text-ink-muted mt-0.5">PDF, JPG, PNG, DOCX, Excel, CSV, JSON, TXT, ZIP or RAR · max 10MB · select multiple files at once</p>
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={ALLOWED_DOC_EXT}
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const picked = Array.from(e.target.files ?? []);
+            if (picked.length) setFiles((f) => [...f, ...picked]);
+            e.target.value = ''; // allow re-picking the same file(s)
+          }}
+        />
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="btn-secondary inline-flex items-center gap-1.5 min-h-11">
+          <Upload className="w-4 h-4" /> {files.length ? 'Add more files' : 'Choose file(s)'}
+        </button>
       </div>
-      <input
-        ref={inputRef}
-        type="file"
-        accept={ALLOWED_DOC_EXT}
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          if (files.length) { onPick(files, docType.trim() || undefined, remarks.trim() || undefined); setDocType(''); setRemarks(''); }
-          e.target.value = ''; // allow re-picking the same file(s)
-        }}
-      />
-      <button onClick={() => inputRef.current?.click()} disabled={busy} className="btn-primary inline-flex items-center gap-1.5">
-        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-        {busy ? 'Uploading…' : 'Choose file(s)'}
-      </button>
+
+      {files.length > 0 && (
+        <>
+          <ul className="space-y-1.5" aria-label="Files to upload">
+            {files.map((f, i) => (
+              <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2 rounded-lg bg-surface-soft px-3 py-2 text-sm">
+                <span className="flex items-center gap-2 min-w-0"><FileText className="w-4 h-4 text-ink-muted shrink-0" /><span className="truncate">{f.name}</span></span>
+                <button type="button" onClick={() => setFiles((list) => list.filter((_, j) => j !== i))} disabled={busy}
+                  aria-label={`Remove ${f.name}`} className="min-h-11 min-w-11 flex items-center justify-center text-ink-muted hover:text-ink">
+                  <X className="w-4 h-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <label className="block">
+            <span className="text-xs font-medium text-ink">Remarks <span className="text-red-600">*</span>
+              <span className="text-ink-faint font-normal">{isClient ? '' : ' · shown with the document, also to the client once shared'}</span></span>
+            <textarea
+              name="remarks"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="What is this document? e.g. Bank statement for October"
+              maxLength={500}
+              rows={2}
+              required
+              aria-invalid={tried && missing}
+              className="input-field mt-1 w-full"
+            />
+            {tried && missing && <span className="block text-xs text-red-600 mt-1">Please add remarks for this document.</span>}
+          </label>
+          <div className="flex justify-end">
+            <button type="button" onClick={send} disabled={busy} className="btn-primary inline-flex items-center gap-1.5 min-h-11">
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              {busy ? 'Uploading…' : `Upload ${files.length > 1 ? `${files.length} files` : 'file'}`}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
+
 
 /* ── Document card ───────────────────────────────────────────────────────────── */
 
@@ -476,7 +508,7 @@ function DocumentCard({
   isStaff: boolean;
   onChanged: () => void;
   archived?: boolean;
-  onReupload?: (f: File) => void;
+  onReupload?: (f: File, remarks: string) => void;
   reuploading?: boolean;
   /** #113: when provided, a Delete action is shown (confirmed by the caller). */
   onDelete?: () => void;
@@ -488,6 +520,8 @@ function DocumentCard({
 }) {
   const toast = useToast();
   const reuploadRef = useRef<HTMLInputElement>(null);
+  const [reFile, setReFile] = useState<File | null>(null);
+  const [reRemarks, setReRemarks] = useState('');
   const [rejecting, setRejecting] = useState(false);
   const [remark, setRemark] = useState('');
   const meta = STATUS_META[doc.status];
@@ -537,12 +571,14 @@ function DocumentCard({
                 secondary. Falls back to just the file name when no type was set. */}
             <p className="text-sm font-medium text-ink truncate">{doc.docType || doc.fileName}</p>
             {doc.docType && <p className="text-[11px] text-ink-faint break-all line-clamp-2 sm:line-clamp-1">{doc.fileName}</p>}
-            {/* LT #384: the uploader's note, under the name. */}
+            {/* LT #384: the uploader's note, under the name — highlighted so it is noticed. */}
             {doc.remarks && (
-              <p className="text-xs text-ink-muted mt-0.5 whitespace-pre-line break-words" data-testid="doc-remarks">
-                <span className="font-medium">Remarks:</span> {doc.remarks}
+              <p className="mt-1 rounded-md bg-brand-50 px-2 py-1 text-sm font-semibold text-ink whitespace-pre-line break-words" data-testid="doc-remarks">
+                <span className="text-ink-muted font-medium">Remarks:</span> {doc.remarks}
               </p>
             )}
+            {/* LT #384: a draft from before remarks were required gets them here. */}
+            {!doc.remarks && doc.status === 'draft' && <DraftRemarks taskId={taskId} docId={doc.docId} onSaved={onChanged} />}
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <span className={`badge ${meta.cls} inline-flex items-center gap-1`}>
                 <meta.Icon className="w-3 h-3" /> {meta.label}
@@ -668,9 +704,10 @@ function DocumentCard({
         </div>
       )}
 
-      {/* Re-upload after rejection (E05-S03) — available to whoever is viewing. */}
+      {/* Re-upload after rejection (E05-S03) — available to whoever is viewing.
+          LT #384: the new version needs remarks too (the earlier ones are offered). */}
       {!archived && doc.status === 'rejected' && onReupload && (
-        <div className="mt-3">
+        <div className="mt-3 space-y-2">
           <input
             ref={reuploadRef}
             type="file"
@@ -678,15 +715,53 @@ function DocumentCard({
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) onReupload(f);
+              if (f) { setReFile(f); setReRemarks((r) => r || doc.remarks || ''); }
               e.target.value = '';
             }}
           />
-          <button onClick={() => reuploadRef.current?.click()} disabled={reuploading} className="btn-secondary py-1.5 inline-flex items-center gap-1.5">
-            {reuploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} Re-upload
-          </button>
+          {!reFile ? (
+            <button onClick={() => reuploadRef.current?.click()} disabled={reuploading} className="btn-secondary py-1.5 inline-flex items-center gap-1.5">
+              <Upload className="w-4 h-4" /> Re-upload
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-ink truncate">{reFile.name}</p>
+              <label className="block">
+                <span className="text-xs font-medium text-ink">Remarks <span className="text-red-600">*</span></span>
+                <textarea value={reRemarks} onChange={(e) => setReRemarks(e.target.value)} rows={2} maxLength={500}
+                  className="input-field mt-1 w-full" aria-label="Remarks for the new version" />
+              </label>
+              <div className="flex gap-2 justify-end">
+                <button type="button" className="btn-ghost" onClick={() => { setReFile(null); setReRemarks(''); }} disabled={reuploading}>Cancel</button>
+                <button type="button" className="btn-primary inline-flex items-center gap-1.5" disabled={reuploading || !reRemarks.trim()}
+                  onClick={() => { onReupload(reFile, reRemarks.trim()); setReFile(null); setReRemarks(''); }}>
+                  {reuploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} Upload new version
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** LT #384: add remarks to a draft uploaded before they were required. */
+function DraftRemarks({ taskId, docId, onSaved }: { taskId: string; docId: string; onSaved: () => void }) {
+  const toast = useToast();
+  const [text, setText] = useState('');
+  const save = useMutation({
+    mutationFn: () => setDocumentRemarks(taskId, docId, text.trim()),
+    onSuccess: () => { onSaved(); toast.success('Remarks saved.'); },
+    onError: (e: Error) => toast.error(e.message || 'Could not save the remarks.'),
+  });
+  return (
+    <div className="mt-2 flex gap-2 items-start">
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={500}
+        placeholder="Add remarks (required to submit)" aria-label="Add remarks" className="input-field flex-1 py-1.5 text-sm" />
+      <button type="button" className="btn-secondary py-1.5" disabled={!text.trim() || save.isPending} onClick={() => save.mutate()}>
+        {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
+      </button>
     </div>
   );
 }

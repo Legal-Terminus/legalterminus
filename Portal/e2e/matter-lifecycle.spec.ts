@@ -4,7 +4,7 @@ import {
   countDocuments, matterExists, archiveMatterAs, deleteMatterAs,
   waitForTaskNotification, countNotificationsForTask,
 } from './api';
-import { openDocumentsTab, pdfFile } from './helpers';
+import { openDocumentsTab, pdfFile, uploadViaPanel } from './helpers';
 
 /**
  * Matter lifecycle admin ops:
@@ -27,7 +27,7 @@ test('E05-S05: deleting a matter purges its documents and notifications', async 
 
     // Client uploads a document so there's a doc + Storage file to clean up.
     await openDocumentsTab(clientPage, taskId);
-    await clientPage.locator('input[type="file"]').first().setInputFiles(pdfFile('cleanup'));
+    await uploadViaPanel(clientPage, pdfFile('cleanup'));
     await expect(clientPage.getByText(/awaiting review|uploaded/i)).toBeVisible();
     // Polled: the page can say "uploaded" a moment before the record is saved,
     // and reading the count straight away failed about one run in three.

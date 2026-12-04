@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { createMatter, deleteMatter } from './api';
+import { createMatter, deleteMatter, resolveServiceKey } from './api';
 import { env } from './helpers';
 
 /**
@@ -203,4 +203,31 @@ test('#177: a client sees their own vocabulary in the tab', async ({ clientPage 
   // the same per-role wording rather than restating it.
   await clientPage.goto('tasks');
   await expect.poll(() => clientPage.title()).toContain('My Services');
+});
+
+test('LT #386: the Service filter lists a service once, however its matters are named (GST months)', async ({ adminPage }) => {
+  const key = await resolveServiceKey();
+  const stamp = Date.now();
+  const a = await createMatter({ serviceKey: key, serviceName: `E2E Service ${stamp} November 2026`, organisation: `E2E Filter A ${stamp}` });
+  const b = await createMatter({ serviceKey: key, serviceName: `E2E Service ${stamp}`, organisation: `E2E Filter B ${stamp}` });
+  try {
+    await adminPage.goto('tasks');
+    await expect(adminPage.getByText(`E2E Service ${stamp}`, { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 });
+    const select = adminPage.getByLabel('Filter by service');
+    // The filter appears only when there are two or more SERVICES. Before the fix
+    // these two names alone made two entries; now they are one service, so on a
+    // database where it is the only service the filter is (rightly) not shown.
+    if (await select.count()) {
+      const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+      expect(values.filter((v) => v === key)).toHaveLength(1);
+      expect(values.some((v) => v.includes(`${stamp}`))).toBe(false);
+      await select.selectOption(key);
+    }
+    // Both matters show under that one service (the staff grid names each matter's service).
+    await expect(adminPage.getByText(`E2E Service ${stamp} November 2026`, { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(adminPage.getByText(`E2E Service ${stamp}`, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  } finally {
+    await deleteMatter(a);
+    await deleteMatter(b);
+  }
 });

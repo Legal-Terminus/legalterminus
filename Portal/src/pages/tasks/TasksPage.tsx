@@ -14,6 +14,7 @@ import RecurringDueBanner from '../../components/tasks/RecurringDueBanner';
 import { FilingPeriodTag } from '../../components/tasks/GstFilingTags';
 import { useAuthStore } from '../../store/authStore';
 import { getTasks, deleteTask } from '../../api/tasks';
+import { getServiceCatalog } from '../../api/services';
 import type { Task, TaskStatus, PaymentStatus } from '../../types/task';
 
 const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
@@ -36,6 +37,9 @@ const PAYMENT_OPTIONS: { value: PaymentStatus; label: string }[] = [
  * grid (shared DataGrid — same UX as Users). Backend scopes rows per role. Staff
  * anchor on the client; clients see their Matter framed as a "Service".
  */
+/** LT #386: the service a matter belongs to — its catalog key (older rows: its name). */
+const serviceOf = (t: Task) => t.serviceKey || t.serviceName || t.workflowType || '';
+
 export default function TasksPage() {
   const role = useAuthStore((s) => s.role);
   // #168: a professional is an EXTERNAL viewer like a client — same stripped
@@ -91,21 +95,36 @@ export default function TasksPage() {
   });
   const [serviceFilter, setServiceFilter] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
-  // Service options are derived from the tasks THEMSELVES (serviceName), not the
-  // full catalog — `workflowType` is a definition id, not the catalog's serviceKey,
-  // so filtering against catalog keys wouldn't match. Deriving from actual rows
-  // also naturally excludes services with no matters.
-  const serviceNames = useMemo(
-    () => [...new Set(tasks.map((t) => t.serviceName ?? t.workflowType).filter((v): v is string => !!v))].sort(),
-    [tasks],
-  );
+  // Service options come from the matters THEMSELVES (so services with no
+  // matters are not offered), grouped by the SERVICE (serviceKey). LT #386
+  // (firm, 3 Dec): grouping by the matter's own name listed "GST Return -
+  // November 2026" and "GST Return Filing" separately — the GST schedule names
+  // each period's matter — and would grow by one entry a month. The label is
+  // the service's catalog name (staff), else the shortest name among its matters.
+  const { data: catalog } = useQuery({
+    queryKey: ['service-catalog'], queryFn: getServiceCatalog, staleTime: 5 * 60 * 1000,
+    enabled: !isClientView, retry: false,
+  });
+  const serviceOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const t of tasks) {
+      const key = serviceOf(t);
+      if (!key) continue;
+      const name = t.serviceName || t.workflowType || key;
+      const prev = names.get(key);
+      if (!prev || name.length < prev.length) names.set(key, name);
+    }
+    return [...names.entries()]
+      .map(([key, name]) => ({ key, label: catalog?.services?.[key]?.displayName || name }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [tasks, catalog]);
 
   // Urgent-first default ordering (DataGrid sorting can override per-column),
   // then the structured filters (AND).
   const rows = useMemo(
     () => [...tasks]
       .filter((t) => !statusFilter || t.status === statusFilter)
-      .filter((t) => !serviceFilter || (t.serviceName ?? t.workflowType) === serviceFilter)
+      .filter((t) => !serviceFilter || serviceOf(t) === serviceFilter)
       .filter((t) => !paymentFilter || t.paymentStatus === paymentFilter)
       .sort((a, b) => {
         if (!!a.isUrgent !== !!b.isUrgent) return a.isUrgent ? -1 : 1;
@@ -169,14 +188,14 @@ export default function TasksPage() {
                 {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
-            {serviceNames.length > 1 && (
+            {serviceOptions.length > 1 && (
               <div className="flex flex-col gap-0.5">
                 <label className="text-xs text-gray-500">Service</label>
                 <select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)}
                   className="rounded-md border border-gray-300 px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-400"
                   aria-label="Filter by service">
                   <option value="">All services</option>
-                  {serviceNames.map((s) => <option key={s} value={s}>{s}</option>)}
+                  {serviceOptions.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                 </select>
               </div>
             )}

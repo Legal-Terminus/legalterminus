@@ -57,15 +57,8 @@ export default function TaskDetailPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const role = useAuthStore((s) => s.role);
+  const storeRole = useAuthStore((s) => s.role);
   const currentUserUid = useAuthStore((s) => s.user?.uid ?? null);
-  const isStaff = role === 'admin' || role === 'manager' || role === 'team_member';
-  const isClient = role === 'client';
-  // #168: an external professional is neither staff nor the client. Anything
-  // gated on `isStaff` correctly excludes them, but anything gated on
-  // `!isClient` would WRONGLY treat them as internal — so branches that mean
-  // "outside party" must use this.
-  const isExternalViewer = role === 'client' || role === 'professional';
   const [tab, setTab] = useState<TabKey>('steps');
 
   const { data: task, isLoading, error } = useQuery({
@@ -77,6 +70,17 @@ export default function TaskDetailPage() {
     staleTime: 5_000,
     refetchInterval: 10_000,
   });
+  // LT #393: a professional who is this matter's CLIENT (a matter raised in
+  // their name, #179) acts as its client here — the server says so with
+  // `viewerRole` and grants the client's actions on this matter only.
+  const role = storeRole === 'professional' && task?.viewerRole === 'client' ? 'client' : storeRole;
+  const isStaff = role === 'admin' || role === 'manager' || role === 'team_member';
+  const isClient = role === 'client';
+  // #168: an external professional is neither staff nor the client. Anything
+  // gated on `isStaff` correctly excludes them, but anything gated on
+  // `!isClient` would WRONGLY treat them as internal — so branches that mean
+  // "outside party" must use this.
+  const isExternalViewer = role === 'client' || role === 'professional';
 
   const { data: definition } = useQuery({
     queryKey: ['workflow-definition', task?.workflowDefinitionId],

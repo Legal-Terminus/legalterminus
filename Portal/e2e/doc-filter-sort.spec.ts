@@ -10,7 +10,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
  */
 async function upload(api: APIRequestContext, taskId: string, fileName: string) {
   const su = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, {
-    data: { fileName, contentType: 'application/pdf', docType: fileName.replace('.pdf', ''), stepNumber: 4 },
+    data: { remarks: 'E2E', fileName, contentType: 'application/pdf', docType: fileName.replace('.pdf', ''), stepNumber: 4 },
   });
   const { docId, signedUrl } = await su.json();
   await api.put(signedUrl, { headers: { 'Content-Type': 'application/pdf' }, data: Buffer.from('%PDF-1.4') });
