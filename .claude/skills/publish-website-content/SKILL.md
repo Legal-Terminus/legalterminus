@@ -139,8 +139,8 @@ Read the failure; if it comes from your edit, fix and push again, otherwise stop
 ```bash
 SHA=$(git rev-parse HEAD)
 sleep 20; RUN=$(gh run list --workflow deploy-website-content.yml --commit "$SHA" --json databaseId -q '.[0].databaseId')
-gh run watch "$RUN" --exit-status
-gh run view "$RUN" --json jobs -q '.jobs[] | "\(.name): \(.conclusion)"'
+gh run watch "$RUN" > /dev/null          # no --exit-status: it reports skipped jobs as a failure
+gh run view "$RUN" --json conclusion,jobs -q '.conclusion, (.jobs[] | "\(.name): \(.conclusion)")'
 ```
 
 - All three jobs `success`: check the real site, then tell them it is live and give
