@@ -418,7 +418,12 @@ function Uploader({ onUpload, busy, isClient }: {
   const send = async () => {
     setTried(true);
     if (!files.length || missing) return;
-    if (await onUpload(files, remarks.trim())) { setFiles([]); setRemarks(''); setTried(false); }
+    const sent = files;
+    // Clear only what was sent: a file picked while the upload ran stays chosen.
+    if (await onUpload(sent, remarks.trim())) {
+      setFiles((now) => now.filter((f) => !sent.includes(f)));
+      setRemarks(''); setTried(false);
+    }
   };
   return (
     <div className="card p-4 space-y-3">

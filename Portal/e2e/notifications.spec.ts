@@ -124,7 +124,8 @@ test('client document upload notifies the reviewer; review notifies the client',
     // #113 (7cf42103): the upload is a DRAFT until Submit — and it is Submit, not
     // the upload, that notifies the reviewer. Without this no notification fires.
     await clientPage.getByRole('button', { name: /^Submit/ }).click();
-    expect(await waitForNotification('team', /document awaiting review/i)).toBeTruthy();
+    // #358: a client's submit says "Your client uploaded a document".
+    expect(await waitForNotification('team', /client uploaded (a|\d+) documents?/i, 30_000, taskId)).toBeTruthy();
 
     // Staff approves → client gets "Document approved".
     await adminPage.goto(`tasks/${taskId}`);
