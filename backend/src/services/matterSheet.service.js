@@ -1,0 +1,139 @@
+/**
+ * LT #394 — worksheets fill themselves from the portal's matters and clients.
+ * Pure rules (no Firestore); the sync that reads and writes is matterSheetSync.service.js.
+ *
+ * WHICH ROWS. Each matter of a service linked to a worksheet (other than the GST
+ * Return Filing sheet, which has its own sync, #279) gets ONE row in the first
+ * sheet of its register that links the service — a Trademark Application
+ * matter lands in TM Master only (owner, 4 Dec); staff add the record to the
+ * other trademark sheets with "Appears in". GST return matters never fill the
+ * GST Registration sheet (they would add a row a month).
+ *
+ * WHICH CELLS. Only what the portal actually holds, and only where the register
+ * has that column: client and company names, PAN, GSTIN, state, address, mobile,
+ * email, the client's constitution / entity type (as one of the column's own
+ * choices), the matter's status (likewise), and the Matter link. Columns only
+ * the work produces (application no., SRN, CIN, filing dates …) stay for people.
+ *
+ * LAST CHANGE WINS, as on the GST sheet: a cell is written only when the
+ * PORTAL's value changes (`derived` remembers what it last said), so a person's
+ * correction stays until the client or matter changes, and a change there shows.
+ */
+
+const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim()) || null;
+
+/** The client's entity type (client profile) → the label candidates a column may use, best first. */
+const ENTITY_LABELS = {
+  pvt_ltd: ['Private Limited', 'Company'],
+  public: ['Public Limited', 'Company'],
+  llp: ['LLP'],
+  proprietorship: ['Proprietorship'],
+  partnership: ['Partnership'],
+  trust: ['Trust', 'Society / Trust'],
+  society: ['Society', 'Society / Trust'],
+  individual: ['Individual', 'Proprietorship'],
+};
+
+/** The matter's status → the status-column choices that may say it, best first. */
+const STATUS_LABELS = {
+  pending_admin_approval: ['Pending', 'Applied'],
+  pending: ['In progress', 'Applied', 'Pending'],
+  active: ['In progress', 'Applied', 'Under review', 'Pending'],
+  completed: ['Registered', 'Filed', 'Approved', 'Active', 'Completed'],
+  cancelled: ['Cancelled'],
+  rejected: ['Rejected'],
+};
+const STATUS_TEXT = {
+  pending_admin_approval: 'Awaiting approval', pending: 'In progress', active: 'In progress',
+  completed: 'Completed', cancelled: 'Stopped', rejected: 'Rejected', archived: 'Archived',
+};
+
+/** A value for a select column: the first candidate the column offers, else null. A free-text column takes the first. */
+function pick(field, candidates) {
+  if (!candidates?.length) return null;
+  if (field.type !== 'select') return candidates[0];
+  const opts = field.options ?? [];
+  return candidates.find((c) => opts.includes(c)) ?? null;
+}
+
+/** Where each column's value comes from (column key → (ctx) → value). Missing keys stay for people. */
+const SOURCES = {
+  client: ({ clientName }) => clientName,
+  client_name: ({ clientName }) => clientName,
+  company_name: ({ company }) => company,
+  legal_name: ({ company }) => company,
+  fbo_name: ({ company }) => company,
+  proprietor_name: ({ company, clientName }) => company || clientName,
+  trade_name: ({ client }) => str(client?.businessName),
+  pan: ({ client }) => str(client?.panNumber),
+  gstin: ({ client }) => str(client?.gstNumber),
+  state: ({ client }) => str(client?.state),
+  registered_office: ({ client }) => str(client?.address),
+  premises_address: ({ client }) => str(client?.address),
+  mobile_no: ({ client }) => str(client?.phone) || str(client?.mobile),
+  email_id: ({ client }) => str(client?.email),
+  entity_type: ({ client, field }) => pick(field, ENTITY_LABELS[client?.entityType]),
+  constitution: ({ client, field }) => pick(field, ENTITY_LABELS[client?.entityType]),
+  organisation_type: ({ client, field }) => pick(field, ENTITY_LABELS[client?.entityType]),
+  status: ({ task, field }) => (field.type === 'select'
+    ? pick(field, STATUS_LABELS[task.status])
+    : STATUS_TEXT[task.status] ?? str(task.status)),
+  matter: ({ task }) => task.id ?? null,
+};
+
+/** The columns of a register the portal fills (those it has a source for). */
+export function derivedFieldsOf(fields) {
+  return (fields ?? []).filter((f) => SOURCES[f.key] && !f.secret && f.type !== 'image' && f.type !== 'computed').map((f) => f.key);
+}
+
+/**
+ * The values the portal holds for one matter's row in a register.
+ *   fields: the register's columns; task: the matter (with id); client: the client's user doc or null
+ * → { key: value | null } for every derived column.
+ */
+export function deriveMatterRow({ fields, task, client }) {
+  const clientName = str(task?.clientName) || str(client?.name) || str(client?.fullName);
+  const company = str(task?.organisation) || str(client?.organisation) || str(client?.businessName);
+  const out = {};
+  for (const field of fields ?? []) {
+    if (!derivedFieldsOf([field]).length) continue;
+    const v = SOURCES[field.key]({ task, client, clientName, company, field });
+    out[field.key] = v == null || v === '' ? null : v;
+  }
+  return out;
+}
+
+/**
+ * The sheet a matter's row belongs in: the first of the register's sheets (in
+ * definition order) whose linked services include the matter's service.
+ * `sheets` = [{ key, linkedServices }]. Null when none links it.
+ */
+export function sheetForMatter(sheets, serviceKey) {
+  return (sheets ?? []).find((s) => (s.linkedServices ?? []).includes(serviceKey)) ?? null;
+}
+
+/**
+ * Last change wins (generic form of the GST sheet's rule): which cells to write.
+ *   row: { values, derived } as stored (derived undefined on a new or adopted row)
+ *   next: the portal's values now; keys: the derived columns
+ * → { set: {key: value|null}, values, derived, changed }
+ */
+export function mergeMatterRow({ values = {}, derived } = {}, next, keys) {
+  const before = derived ?? {};
+  const set = {};
+  const nextDerived = {};
+  for (const k of keys) {
+    const now = next[k] ?? null;
+    nextDerived[k] = now;
+    const was = Object.hasOwn(before, k) ? before[k] ?? null : null;
+    // First sync of a row: the portal fills what it knows, but never blanks a cell a person filled.
+    if (now !== was && !(now == null && !derived)) set[k] = now;
+  }
+  const merged = { ...values };
+  for (const [k, v] of Object.entries(set)) {
+    if (v == null) delete merged[k]; else merged[k] = v;
+  }
+  const changed = Object.keys(set).some((k) => (values[k] ?? null) !== (set[k] ?? null))
+    || keys.some((k) => (before[k] ?? null) !== nextDerived[k]) || !derived;
+  return { set, values: merged, derived: nextDerived, changed };
+}

@@ -158,6 +158,31 @@ export const requireRole = (...allowedRoles) => {
  */
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+/**
+ * LT #393 — a professional who is a matter's CLIENT (a matter raised in their
+ * name, #179) acts as that matter's client on it: they see it and take the
+ * client's actions (documents, chat, client steps, payments). Mounted on the
+ * matter routes BEFORE denyReadOnlyRoles. Only for `/:taskId…` paths whose
+ * matter has `clientUid` = the caller; every other request — and every other
+ * matter — keeps the professional's view-only access.
+ */
+const TASK_ID_PATH = /^\/([A-Za-z0-9]{12,40})(?:\/|$)/;
+export const professionalAsMatterClient = async (req, res, next) => {
+  try {
+    if (req.user?.role !== 'professional') return next();
+    const m = TASK_ID_PATH.exec(req.path);
+    if (!m) return next();
+    const snap = await getDb().collection('tasks').doc(m[1]).get();
+    if (snap.exists && snap.data().clientUid && snap.data().clientUid === req.user.uid) {
+      req.user = { ...req.user, role: 'client', actingAsClient: true };
+    }
+    return next();
+  } catch (err) {
+    logger.warn({ err: err?.message }, 'professionalAsMatterClient: lookup failed — view-only applies');
+    return next();
+  }
+};
+
 export const denyReadOnlyRoles = (req, res, next) => {
   if (req.user && isReadOnlyRole(req.user.role) && !READ_METHODS.has(req.method)) {
     return res.status(403).json({

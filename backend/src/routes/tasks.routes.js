@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { verifyToken, requireRole, denyReadOnlyRoles } from '../middleware/auth.middleware.js';
+import { verifyToken, requireRole, denyReadOnlyRoles, professionalAsMatterClient } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
-import { taskCreateSchema, taskUpdateSchema, taskPaymentUpdateSchema, paymentCreateSchema, paymentUpdateSchema, taskListQuerySchema, taskTransitionSchema, taskRejectSchema, taskStopSchema, signedUploadUrlSchema, confirmUploadSchema, reviewDocumentSchema, documentVisibilitySchema, stepNoteSchema, stepPatchSchema, filedOnCorrectionSchema, adminRemarksSchema, auditSchema, gstAutoCreationSchema, internalReminderSchema, messageCreateSchema, messageUpdateSchema } from '../schemas/task.schema.js';
+import { taskCreateSchema, taskUpdateSchema, taskPaymentUpdateSchema, paymentCreateSchema, paymentUpdateSchema, taskListQuerySchema, taskTransitionSchema, taskRejectSchema, taskStopSchema, signedUploadUrlSchema, confirmUploadSchema, reviewDocumentSchema, documentVisibilitySchema, stepNoteSchema, stepPatchSchema, filedOnCorrectionSchema, adminRemarksSchema, auditSchema, gstAutoCreationSchema, documentRemarksSchema, internalReminderSchema, messageCreateSchema, messageUpdateSchema } from '../schemas/task.schema.js';
 import { listTasks, getTask, createTask, patchTask, updatePayment, listPayments, createPayment, patchPayment, deletePayment, patchStep, transitionTask, deleteTask, listMySteps, listTaskEvents, approveTask, rejectTask, stopTask, restartTask, archiveTask, reopenStep, postStepNote, listRecurringDue, duplicateTask, setGstAutoCreation } from '../controllers/tasks.controller.js';
-import { listDocuments, createSignedUploadUrl, confirmUpload, downloadDocument, reviewDocument, submitDocuments, deleteDocument, setDocumentVisibility } from '../controllers/documents.controller.js';
+import { listDocuments, createSignedUploadUrl, confirmUpload, downloadDocument, reviewDocument, submitDocuments, deleteDocument, setDocumentVisibility, setDocumentRemarks } from '../controllers/documents.controller.js';
 import { listMessages, createMessage, updateMessage, deleteMessage, listMentionable } from '../controllers/messages.controller.js';
 import { listReminders, sendReminder, listInternalReminders, sendInternalReminder } from '../controllers/reminders.controller.js';
 import { postMatterPayNow } from '../controllers/orders.controller.js';
@@ -26,6 +26,8 @@ const router = Router();
 router.use(verifyToken);
 // #168: professionals are view-only — block every mutating method up front so a
 // new route cannot accidentally grant them write access.
+// LT #393: except on a matter where the professional IS the client.
+router.use(professionalAsMatterClient);
 router.use(denyReadOnlyRoles);
 
 router.get('/',                              validate(taskListQuerySchema, 'query'), listTasks);
@@ -151,6 +153,8 @@ router.post('/:taskId/documents/:docId/review',        requireRole('admin', 'man
 // #125: internal team toggles whether a document is shared with the client.
 router.patch('/:taskId/documents/:docId/visibility',   requireRole('admin', 'manager', 'team_member'), validate(documentVisibilitySchema), setDocumentVisibility);
 router.delete('/:taskId/documents/:docId',             deleteDocument);
+// LT #384: add remarks to a draft (the uploader's own; staff any). Access checked in the controller.
+router.patch('/:taskId/documents/:docId/remarks',      requireRole('admin', 'manager', 'team_member', 'client'), validate(documentRemarksSchema), setDocumentRemarks);
 
 router.delete('/:taskId',                    requireRole('admin'), deleteTask);
 

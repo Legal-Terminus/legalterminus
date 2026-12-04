@@ -276,3 +276,7 @@ export async function downloadDocumentsZip(
   }
   return { ok, failed };
 }
+
+/** LT #384: add or change a draft's remarks (required before it can be submitted). */
+export const setDocumentRemarks = (taskId: string, docId: string, remarks: string) =>
+  apiFetch<TaskDocument>(`/api/tasks/${taskId}/documents/${docId}/remarks`, { method: 'PATCH', body: JSON.stringify({ remarks }) });

@@ -199,9 +199,10 @@ export async function createSignedUploadUrl(req, res) {
       stepNumber: stepNumber ?? null,
       fileName: safeName,
       docType: docType ? String(docType).trim().slice(0, 100) : null, // #79
-      // LT #384: an optional note typed with the upload, by staff or the client.
-      // Plain text (React escapes it), shown with the document to whoever sees it.
-      remarks: remarks ? String(remarks).trim().slice(0, 500) : null,
+      // LT #384: the note typed with the upload, by staff or the client — required
+      // since 3 Dec (schema). Plain text (React escapes it), shown with the
+      // document to whoever sees it.
+      remarks: String(remarks).trim().slice(0, 500),
       contentType,
       objectPath,
       status: 'awaiting_upload',
@@ -341,15 +342,25 @@ export async function submitDocuments(req, res) {
     const batch = db.batch();
     const submitted = [];
 
+    const missingRemarks = [];
     all.forEach((s) => {
       const d = s.data();
       if (d.status !== 'draft') return;
       // A client may only submit their OWN drafts; staff may submit any.
       if (req.user.role === 'client' && d.uploadedBy !== req.user.uid) return;
       if (stepNumber != null && d.stepNumber !== stepNumber) return;
+      // LT #384: a draft cannot be submitted without remarks (drafts uploaded
+      // before they were required get them added first).
+      if (!String(d.remarks ?? '').trim()) { missingRemarks.push(d.fileName); return; }
       batch.set(s.ref, { status: 'pending_review', submittedAt: now }, { merge: true });
       submitted.push({ id: s.id, fileName: d.fileName, stepNumber: d.stepNumber ?? null });
     });
+    if (missingRemarks.length) {
+      return res.status(409).json({
+        message: `Add remarks before submitting: ${missingRemarks.slice(0, 5).join(', ')}${missingRemarks.length > 5 ? '…' : ''}.`,
+        code: 'REMARKS_REQUIRED',
+      });
+    }
 
     if (submitted.length === 0) {
       return res.status(409).json({ message: 'No draft documents to submit.', code: 'NO_DRAFTS' });
@@ -630,5 +641,31 @@ export async function finalizeMatterDocuments(taskId) {
     if (archived > 0) await batch.commit();
   } catch (err) {
     logger.warn({ err: err?.message, taskId }, 'finalizeMatterDocuments failed (non-fatal)');
+  }
+}
+
+/**
+ * LT #384 — PATCH /api/tasks/:taskId/documents/:docId/remarks { remarks }
+ * Add or change a DRAFT's remarks (drafts uploaded before remarks were
+ * required). The uploader on their own draft; staff on any draft. Once a
+ * document is submitted its remarks are part of the record and stay as typed.
+ */
+export async function setDocumentRemarks(req, res) {
+  try {
+    const { taskId, docId } = req.params;
+    const task = await loadAuthorizedTask(req, res, taskId);
+    if (!task) return;
+    const ref = docsCol(taskId).doc(docId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ message: 'Document not found' });
+    const doc = snap.data();
+    if (doc.status !== 'draft') return res.status(409).json({ message: 'Remarks can be changed only before the document is submitted.' });
+    const staff = ['admin', 'manager', 'team_member'].includes(req.user.role);
+    if (!staff && doc.uploadedBy !== req.user.uid) return res.status(403).json({ message: 'Forbidden' });
+    await ref.set({ remarks: req.body.remarks.trim().slice(0, 500) }, { merge: true });
+    res.json(serialize(await ref.get()));
+  } catch (err) {
+    logger.error({ err }, 'setDocumentRemarks error:');
+    res.status(500).json({ message: 'Could not save the remarks. Please try again.' });
   }
 }

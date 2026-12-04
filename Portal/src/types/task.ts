@@ -50,6 +50,10 @@ export interface Task {
   id: string;
   workflowType: string;
   serviceName?: string;
+  /** LT #393: 'client' when the viewer is a professional who is this matter's client. */
+  viewerRole?: 'client';
+  /** The service (catalog key) the matter was created for. */
+  serviceKey?: string;
   clientUid: string;
   clientName?: string;
   /** #201: staff list only — the client's profile phone and email, looked up

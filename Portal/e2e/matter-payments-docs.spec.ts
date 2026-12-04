@@ -23,7 +23,7 @@ test('#77: upload allow-list accepts Excel content types; rejects unknown', asyn
   const api = await apiAs('admin');
   for (const contentType of [XLSX, XLS]) {
     const res = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, {
-      data: { fileName: contentType === XLS ? 'book.xls' : 'book.xlsx', contentType },
+      data: { remarks: 'E2E', fileName: contentType === XLS ? 'book.xls' : 'book.xlsx', contentType },
     });
     expect(res.ok(), `${contentType} should be allowed`).toBeTruthy();
   }
@@ -31,12 +31,12 @@ test('#77: upload allow-list accepts Excel content types; rejects unknown', asyn
   for (const [fileName, contentType] of [
     ['sales.csv', 'text/csv'], ['gstr.json', 'application/json'], ['notes.txt', 'text/plain'], ['statements.zip', 'application/zip'], ['archive.rar', 'application/vnd.rar'],
   ]) {
-    const res = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, { data: { fileName, contentType } });
+    const res = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, { data: { fileName, contentType, remarks: 'E2E' } });
     expect(res.ok(), `${contentType} should be allowed`).toBeTruthy();
   }
   // A disallowed type is rejected.
   const bad = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, {
-    data: { fileName: 'evil.exe', contentType: 'application/x-msdownload' },
+    data: { remarks: 'E2E', fileName: 'evil.exe', contentType: 'application/x-msdownload' },
   });
   expect(bad.status()).toBe(400);
   await api.dispose();
@@ -45,7 +45,7 @@ test('#77: upload allow-list accepts Excel content types; rejects unknown', asyn
 test('#79: a document carries its docType and it is returned on list', async () => {
   const api = await apiAs('admin');
   const create = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, {
-    data: { fileName: 'pan.pdf', contentType: 'application/pdf', docType: 'PAN' },
+    data: { remarks: 'E2E', fileName: 'pan.pdf', contentType: 'application/pdf', docType: 'PAN' },
   });
   expect(create.ok()).toBeTruthy();
   const list = await (await api.get(`/api/tasks/${taskId}/documents`)).json();

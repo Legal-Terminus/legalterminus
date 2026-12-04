@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { apiAs, createMatter, deleteMatter } from './api';
+import { apiAs, createMatter, deleteMatter, resolveServiceKey } from './api';
 import { env } from './helpers';
 
 /**
@@ -453,5 +453,48 @@ test('#179: a matter created under a professional stores them as the client', as
   } finally {
     await api.dispose();
     if (taskId) await deleteMatter(taskId);
+  }
+});
+
+test('LT #393: a matter raised in a professional\'s own name is theirs as its client — listed, opened and acted on', async ({ proPage }) => {
+  const admin = await apiAs('admin');
+  const pro = await apiAs('pro');
+  let own = '';
+  let other = '';
+  try {
+    const serviceKey = await resolveServiceKey();
+    const res = await admin.post('/api/tasks', { data: {
+      clientUid: PRO_UID(), serviceKey, organisation: 'E2E Pro Own Matter',
+      paymentStatus: 'fully_paid', totalCost: 1000, amountReceived: 1000, paymentMode: 'E2E',
+    } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    own = (await res.json()).id;
+    other = await createMatter({ organisation: 'E2E Pro Not Theirs' });
+
+    // Listed, and opened with the client's view.
+    const list = await (await pro.get('/api/tasks')).json();
+    const ids = (list.data as { id: string }[]).map((t) => t.id);
+    expect(ids).toContain(own);
+    expect(ids).not.toContain(other);
+    const body = await (await pro.get(`/api/tasks/${own}`)).json();
+    expect(body.viewerRole).toBe('client');
+
+    // The client's actions: a Chat message goes through on their own matter…
+    const msg = await pro.post(`/api/tasks/${own}/messages`, { data: { body: 'From the professional as client' } });
+    expect(msg.status(), await msg.text()).toBe(201);
+    // …and a matter they are not the client of stays out of reach.
+    expect((await pro.get(`/api/tasks/${other}`)).status()).toBe(403);
+    expect((await pro.post(`/api/tasks/${other}/messages`, { data: { body: 'x' } })).status()).toBe(403);
+
+    // The portal shows it like a client's matter: Payments and the Chat box.
+    await proPage.goto(`tasks/${own}`);
+    await expect(proPage.getByRole('button', { name: 'Payments', exact: true })).toBeVisible({ timeout: 15_000 });
+    await proPage.getByRole('button', { name: 'Chat', exact: true }).click();
+    await expect(proPage.getByLabel('Message', { exact: true })).toBeVisible();
+  } finally {
+    await admin.dispose();
+    await pro.dispose();
+    if (own) await deleteMatter(own);
+    if (other) await deleteMatter(other);
   }
 });

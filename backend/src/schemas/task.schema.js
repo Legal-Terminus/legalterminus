@@ -169,7 +169,13 @@ export const signedUploadUrlSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   contentType: z.string().trim().min(1).max(120),
   docType: z.string().trim().max(100).optional(), // #79: e.g. PAN, TAN, Address proof
-  remarks: z.string().trim().max(500).optional(), // LT #384: optional note shown with the document
+  // LT #384 (firm, 3 Dec): remarks are REQUIRED with every upload (they were optional).
+  remarks: z.string().trim().min(1, 'Please add remarks for this document.').max(500),
+}).strict();
+
+// LT #384: add or change the remarks of a draft (one uploaded before remarks were required).
+export const documentRemarksSchema = z.object({
+  remarks: z.string().trim().min(1, 'Please add remarks for this document.').max(500),
 }).strict();
 
 // POST /api/tasks/:taskId/documents/:docId/confirm

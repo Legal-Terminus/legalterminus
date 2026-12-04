@@ -3580,3 +3580,24 @@ browser uploads straight to storage, so records never had a size. `storageUsage.
 
 **Smaller.** Document `remarks` (#384, ≤ 500, set at signed-upload-url); Pay Now for `not_paid`
 matters with an amount due (#380, `payNowRefusal`); Professional in the user form (#381).
+
+## Registers filled from matters; professional as a matter's client (#393, #394, 2026-12-04)
+
+**Registers (#394).** The GST Return Filing register keeps its own sync (#279). Every other register
+with a linked service uses `matterSheetSync.service.js`: due on read (listRecords, first page), the
+same lock / recency document (`system/worksheetSync_<book>`, so `waitForSheetSync` works for both),
+and a FULL re-derivation of the register's matters each run (no watermark) — volumes are small, and it
+is what makes historical matters and client-profile edits appear with no trigger in the client or
+matter code. Pure rules in `matterSheet.service.js`: `SOURCES` (column key → portal value; only
+columns the register has), select columns take only a value from their own option list, `sheetForMatter`
+(first sheet that links the service), `mergeMatterRow` (last change wins, generic `keys`). Rows carry
+`sourceMatterId`, `derived`, `source: 'matter'`. Matter → sheet only.
+
+**Professional as client (#393).** `professionalAsMatterClient` middleware on `tasks.routes.js`, mounted
+before `denyReadOnlyRoles`: for a `professional` on `/:taskId…` whose matter's `clientUid` is theirs,
+`req.user.role` becomes `client` (`actingAsClient`). Every handler's existing client checks then apply
+unchanged (`clientCanSeeMatter` matches on uid). The professional list adds the `clientUid == uid`
+query; `getTask` adds `viewerRole: 'client'`, which the matter page uses as its role.
+
+**Document remarks (#384, 4 Dec).** Required: `signedUploadUrlSchema.remarks` `min(1)`; `submitDocuments`
+refuses drafts without remarks; `PATCH /:taskId/documents/:docId/remarks` (draft only; uploader or staff).
