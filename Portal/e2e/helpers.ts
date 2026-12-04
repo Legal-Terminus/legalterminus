@@ -96,4 +96,6 @@ export async function uploadViaPanel(page: Page, files: UploadFile | UploadFile[
   await page.locator('input[type="file"]').first().setInputFiles(files);
   await page.getByRole('textbox', { name: /^Remarks/ }).fill(remarks);
   await page.getByRole('button', { name: /^Upload (file|\d+ files)$/ }).click();
+  // Done when the chosen-files list has cleared (the file name also shows there while it uploads).
+  await expect(page.getByRole('list', { name: 'Files to upload' })).toHaveCount(0, { timeout: 60_000 });
 }
