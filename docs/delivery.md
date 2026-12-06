@@ -30,6 +30,12 @@ short-lived branch ──merge──▶ main ──automatic──▶ QA        
 5. **An urgent fix is a normal change:** merge to `main`, check QA, tag. If `main`
    holds something that cannot ship and is not switched off, branch from the last
    release tag, fix there, tag that — and fix the missing switch afterwards.
+6. **Firestore rules and indexes ship with every deploy.** Both pipelines run
+   `firebase deploy --only firestore:rules,firestore:indexes` (QA: database
+   `qa-data`; a release: the live database), so a merged rules change reaches
+   QA at once and production with the next tag. Never edit rules in the console:
+   the next deploy replaces them. An index that exists only in the database is
+   reported, never deleted (since 2026-12-06).
 
 ## The approval
 
