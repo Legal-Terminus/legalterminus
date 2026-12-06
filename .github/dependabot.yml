@@ -31,6 +31,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # codeql-action/init and codeql-action/analyze must run the same version;
+      # bumped in separate PRs, each one fails CodeQL ("Loaded a configuration
+      # file for version X, but running version Y").
+      codeql-action:
+        patterns: ["github/codeql-action*"]
 
   # Dockerfile (backend) and Portal.Dockerfile at the repo root.
   - package-ecosystem: docker

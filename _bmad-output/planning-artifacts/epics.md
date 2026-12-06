@@ -8557,3 +8557,31 @@ cloned to QA, anonymised and read-only.
 - **Phase 4 — simpler service editor:** essentials first, the rest under "More options" (separate epic).
 - Risks / open items: TDS "TY" shipped as "FY"; EPF & ESI shipped as one ready service (clone for separate);
   PR No. and statement status stay manual; GST's reminder day lives on a GST service's catalog entry.
+
+### Weekly maintenance fixes (2026-12-06, no issue — maintenance run) 🔄 In review
+
+Found by the weekly maintenance check of 2026-12-06 (SRE-style: SLOs, logs, IAM, drift,
+dependencies). One commit per item on `chore/maintenance-2026-12-06`.
+- **Rate limits key on the real client** (ported from Ambyflow SEC NV-4): `trust proxy` was
+  never set, so every user shared one bucket in the global limiter and in the strict
+  auth/payment/contact limiter; 98 requests were refused with 429 for three staff users on
+  2026-11-30. `backend/src/config/trustProxy.js` trusts the socket peer and Google proxy hops
+  only; `validate: { forwardedHeader: false }` on both limiters. Design: `architecture.md` §3.1.
+  Tests: `trustProxy.test.js` (5).
+- **Dependencies:** `npm audit fix` (no majors) in backend, Portal, Frontend, MobileApp —
+  websocket-driver 0.8.3, react-router 7.18.6+, uuid; MobileApp gets the `@grpc/grpc-js`
+  override the Portal has had since #218. Shipped dependencies audit clean except backend
+  moderates that need firebase-admin 14.
+- **CodeQL:** Dependabot groups `github/codeql-action*` (separate init/analyze bumps failed).
+- **Hosting headers:** `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  strict-origin-when-cross-origin` on website and portal (live and QA configs). CSP later.
+- **iOS privacy manifest:** `MobileApp/ios/App/App/PrivacyInfo.xcprivacy`, matching the App Store
+  privacy answers; file-timestamp reason C617.1 for `@capacitor/filesystem`.
+- **Firestore rules and indexes ship with every deploy** (`docs/delivery.md` rule 6). Both
+  databases had run the rules of 2026-10-04; the live catch-all deny already covered the newer
+  rules, so nothing was exposed.
+- **PhonePe removed:** `utils/phonepe.js` and the `PHONEPE_*` deploy variables (Razorpay is the
+  gateway). The `BACKEND_PHONEPE_*` GitHub secrets are deleted by an admin.
+- Verified: backend `npm test` 661/661; Portal and Frontend `vite build`; iOS simulator build
+  (manifest bundled); Android `assembleDebug`. `docs/releases/SYNC.md` gets its row with the
+  release that carries these. User-visible: no.

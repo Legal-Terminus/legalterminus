@@ -511,6 +511,19 @@ Request
 
 `verifyToken` and `requireRole` already exist in `backend/src/middleware/auth.middleware.js` and are unchanged. New routes simply import them.
 
+**Client address (`req.ip`) and rate limits** (weekly maintenance 2026-12-06, ported from
+Ambyflow SEC NV-4). `app.set("trust proxy", trustProxy)` with the per-hop function in
+`backend/src/config/trustProxy.js`: the socket peer (Cloud Run's front end) is always
+trusted, any further X-Forwarded-For hop only if it is a Google proxy address — which is what
+Firebase Hosting puts in front of Cloud Run. So `req.ip` is the real client on both the
+Hosting path (`[client, google-proxy]`) and the direct Cloud Run path (`[client]`), and an
+entry a caller prepends is never believed. Before this, `trust proxy` was unset and every user
+shared one bucket in the global limiter (1000 / 15 min per instance) and in the Firestore-backed
+strict limiter (20 / 15 min for auth, payment, contact). Both limiters set
+`validate: { forwardedHeader: false }` because Hosting also sends the RFC 7239 `Forwarded`
+header and the key is derived from X-Forwarded-For on purpose. Tests:
+`backend/src/__tests__/trustProxy.test.js`.
+
 **Error response convention** (all API errors):
 ```json
 {
