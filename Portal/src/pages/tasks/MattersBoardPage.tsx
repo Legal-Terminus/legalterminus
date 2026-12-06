@@ -107,7 +107,7 @@ export default function MattersBoardPage() {
     queryKey: ['matters-board'],
     queryFn: getMattersBoard,
     staleTime: 15_000,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000, // #431: was 30 s
   });
 
   /** Filters are applied to the server's lanes; empty columns/lanes drop out. */

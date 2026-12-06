@@ -28,11 +28,12 @@ import GstAutoCreation from '../../components/tasks/GstAutoCreation';
 import RefundHistory from '../../components/payments/RefundHistory';
 import InvoicesCard from '../../components/payments/InvoicesCard';
 import PaymentRequestsCard from '../../components/tasks/PaymentRequestsCard';
-import { getTask, advanceTask, setStepAssignees, assignMatter, getTaskEvents, approveTask, rejectTask, stopTask, restartTask, archiveTask, updatePayment, setMatterProfessional, setMatterOrganisation, setMatterCcEmails, setTaskUrgent, setStepUrgent, reopenStep, updateTask, type WorkflowEventInput, type TaskEvent } from '../../api/tasks';
+import { getTask, advanceTask, setStepAssignees, assignMatter, getTaskEvents, getTaskEventsIncremental, approveTask, rejectTask, stopTask, restartTask, archiveTask, updatePayment, setMatterProfessional, setMatterOrganisation, setMatterCcEmails, setTaskUrgent, setStepUrgent, reopenStep, updateTask, type WorkflowEventInput, type TaskEvent } from '../../api/tasks';
 import { useConfirm } from '../../components/common/confirmContext';
 import { useCommentDraft, draftSavedLabel } from '../../hooks/useCommentDraft';
 import { useRail, type RailState } from '../../hooks/useResizablePanels';
-import { getAllUsers, displayName, type PortalUser } from '../../api/users';
+import { useMatterChangeWatch, MATTER_FULL_RELOAD_MS } from '../../hooks/useMatterChangeWatch';
+import { getStaffUsers, displayName, type PortalUser } from '../../api/users';
 import { getWorkflowDefinition, phaseProgress, deriveOwnerType, type WorkflowStepDef, type WorkflowDefinition } from '../../api/workflowDefinitions';
 import type { Task, TaskStep, StepStatus, PaymentStatus } from '../../types/task';
 import { PAYMENT_MODES } from '../../lib/paymentModes';
@@ -55,6 +56,8 @@ export default function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
   const goBack = useGoBack('/tasks');
   const queryClient = useQueryClient();
+  // #431: when the history was last read in full (see the ['task-events'] query).
+  const eventsFullReadAt = useRef<{ taskId?: string; at: number } | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
   const storeRole = useAuthStore((s) => s.role);
@@ -65,11 +68,12 @@ export default function TaskDetailPage() {
     queryKey: ['task', taskId],
     queryFn: () => getTask(taskId!),
     enabled: !!taskId,
-    // Live-ish: poll so a step advanced by another role (admin↔client) shows up
-    // here without a manual refresh; focus-refetch covers tab switching.
+    // #431: another role's change arrives through useMatterChangeWatch (below);
+    // this slow reload is only a safety net. Focus-refetch covers tab switching.
     staleTime: 5_000,
-    refetchInterval: 10_000,
+    refetchInterval: MATTER_FULL_RELOAD_MS,
   });
+  useMatterChangeWatch(taskId);
   // LT #393: a professional who is this matter's CLIENT (a matter raised in
   // their name, #179) acts as its client here — the server says so with
   // `viewerRole` and grants the client's actions on this matter only.
@@ -86,15 +90,27 @@ export default function TaskDetailPage() {
     queryKey: ['workflow-definition', task?.workflowDefinitionId],
     queryFn: () => getWorkflowDefinition(task!.workflowDefinitionId!),
     enabled: !!task?.workflowDefinitionId,
+    // #431: changes only when the service is edited; a matter is pinned to a version.
+    staleTime: 10 * 60_000,
   });
 
   // Activity thread (real events). Polls so it reflects actions from other roles.
   const { data: events = [] } = useQuery({
     queryKey: ['task-events', taskId],
-    queryFn: () => getTaskEvents(taskId!),
+    // #431: after the first load, read only new entries; a full read every 5 min
+    // (the safety-net interval) or on a new matter.
+    queryFn: () => {
+      const lastFull = eventsFullReadAt.current;
+      const full = !lastFull || lastFull.taskId !== taskId || Date.now() - lastFull.at >= MATTER_FULL_RELOAD_MS;
+      if (full) {
+        eventsFullReadAt.current = { taskId, at: Date.now() };
+        return getTaskEvents(taskId!);
+      }
+      return getTaskEventsIncremental(taskId!, queryClient.getQueryData<TaskEvent[]>(['task-events', taskId]));
+    },
     enabled: !!taskId,
     staleTime: 5_000,
-    refetchInterval: 10_000,
+    refetchInterval: MATTER_FULL_RELOAD_MS, // #431: changes arrive via useMatterChangeWatch
   });
 
   // Documents (per-step attachments). Server scopes to the matter + role, so the
@@ -121,10 +137,10 @@ export default function TaskDetailPage() {
   const canAssign = role === 'admin' || role === 'manager';
   const { data: assignableUsers = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     enabled: canAssign,
     select: (users: PortalUser[]) => users.filter((u) => u.role !== 'client'),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
 
   // #168: STAFF only — who can be given work. A `professional` is view-only, so

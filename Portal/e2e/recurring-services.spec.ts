@@ -208,3 +208,32 @@ test('the client profile lists the service under Other recurring services', asyn
   await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(row.getByLabel(NAME)).toBeVisible();
 });
+
+test('a frequency the client chooses gets a request and a reminder email per frequency, with the period fill-ins', async () => {
+  const a = await admin();
+  try {
+    let res = await a.put(`/api/service-config/${CATEGORY}/${KEY}/recurring`, { data: { frequency: 'client', filingStep: 2, reminderDay: 5, dueKeys: ['tds_payment'] } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    const { defs } = await (await a.get('/api/settings/email-templates')).json() as { defs: Record<string, { label: string; placeholders: string[] }> };
+    for (const kind of ['request', 'reminder']) {
+      for (const f of ['monthly', 'quarterly']) {
+        expect(defs[`recurring__${KEY}__${kind}_${f}`]?.label).toContain(f);
+      }
+      expect(defs[`recurring__${KEY}__${kind}`]).toBeUndefined();
+    }
+    expect(defs[`recurring__${KEY}__request_quarterly`].placeholders).toEqual(expect.arrayContaining(['quarterName', 'periodRange', 'financialYear', 'monthName']));
+    res = await a.put(`/api/service-config/${CATEGORY}/${KEY}/recurring`, { data: { frequency: 'quarterly', filingStep: 2, reminderDay: 5, dueKeys: ['tds_payment'] } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  } finally { await a.dispose(); }
+});
+
+test('#399: the statutory calendar shows March\'s TDS payment due 30 April', async ({ adminPage }) => {
+  const a = await admin();
+  const march = await (await a.get('/api/settings/statutory-calendar?month=2027-03')).json() as { rows: { key: string; resolved: string | null }[] };
+  const july = await (await a.get('/api/settings/statutory-calendar?month=2027-07')).json() as { rows: { key: string; resolved: string | null }[] };
+  await a.dispose();
+  expect(march.rows.find((r) => r.key === 'tds_payment')?.resolved).toBe('2027-04-30');
+  expect(july.rows.find((r) => r.key === 'tds_payment')?.resolved).toBe('2027-08-07');
+  await adminPage.goto('settings/statutory-calendar');
+  await expect(adminPage.getByText('March periods: day 30').first()).toBeVisible({ timeout: 30_000 });
+});

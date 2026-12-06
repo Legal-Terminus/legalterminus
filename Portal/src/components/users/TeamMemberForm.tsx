@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createUser, updateUser, getAllUsers, displayName, type PortalUser } from '../../api/users';
+import { createUser, updateUser, getStaffUsers, displayName, type PortalUser } from '../../api/users';
 import { useAuthStore } from '../../store/authStore';
 import { useConfirm } from '../common/confirmContext';
 import { assignableRolesFor } from '../../lib/roles';
@@ -92,9 +92,9 @@ export default function TeamMemberForm({ member, onClose, onSuccess }: TeamMembe
   // must not offer them as their own professional.
   const { data: professionals = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     select: (users: PortalUser[]) => users.filter((u) => u.role !== 'client'),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
   const professionalOptions = professionals.filter((u) => u.uid !== member?.uid);
 

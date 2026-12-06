@@ -30,6 +30,28 @@ npm run test:e2e:ui         # interactive debugger
 npm run test:e2e:report     # open last HTML report
 ```
 
+### Running beside another app on 5001 / 5173 (other ports)
+
+`dev:e2e`, `cleanup:ports`, `dev:portal` and the backend's `npm start` **kill** whatever
+listens on 5001, 5173 and 5174, including another product's dev servers. To run LT next
+to one, start the stack yourself on other ports and tell Playwright not to boot it:
+
+```bash
+# API on 5101 (node directly; npm start would kill 5001)
+cd backend && PORT=5101 EMAIL_DISABLED=true FIRESTORE_DATABASE_ID=qa-data \
+  FIREBASE_STORAGE_BUCKET=legal-terminus-web-qa TEST_ACCOUNT_EMAIL_DOMAINS=legalterminus.test \
+  PAYMENT_GATEWAY=simulated node src/server.js
+# Portal on 5273, proxying /api to 5101
+cd Portal && API_PROXY_TARGET=http://localhost:5101 VITE_FIRESTORE_DATABASE_ID=qa-data \
+  npx vite --port 5273 --strictPort
+# Tests against them
+cd Portal && E2E_EXTERNAL_SERVER=1 E2E_BASE_URL=http://localhost:5273/portal/ \
+  E2E_API_BASE=http://localhost:5101 npx playwright test
+```
+
+The rate-limit note below still applies: the API above has `EMAIL_DISABLED=true` and the
+same variables as `start:backend:e2e`.
+
 ### ⚠️ Always let Playwright boot the backend (rate limits)
 
 The API is rate-limited: **1000 requests / 15 min** globally and **20 / 15 min** on

@@ -53,7 +53,7 @@ const ContactUsBlogSection = () => {
         {blogPosts.map((post) => (
           <article key={post.id} className="contactusblogsection-card" tabIndex={0}>
             <div className="contactusblogsection-image-wrap" aria-hidden="true">
-              <img src={post.img} alt={post.title} className="contactusblogsection-image" />
+              <img loading="lazy" decoding="async" src={post.img} alt={post.title} className="contactusblogsection-image" />
               <div className="contactusblogsection-image-overlay" />
             </div>
 

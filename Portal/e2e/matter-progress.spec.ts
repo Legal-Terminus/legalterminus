@@ -39,7 +39,10 @@ test('#189: completedStepCount tracks actual finished steps, not the step number
 });
 
 test('#189: the matters list never shows a full bar before the work is done', async ({ adminPage }) => {
-  const taskId = await createMatter();
+  // Its own name, so the check reads ITS row: QA also holds finished matters
+  // whose rows rightly say "40/40".
+  const name = `E2E Progress ${Date.now()}`;
+  const taskId = await createMatter({ serviceName: name });
   try {
     await advanceSteps(taskId, 5);
     const m = await getMatter(taskId);
@@ -48,10 +51,13 @@ test('#189: the matters list never shows a full bar before the work is done', as
     expect(done, 'this matter is mid-flow, not finished').toBeLessThan(total);
 
     await adminPage.goto('tasks');
-    await adminPage.waitForTimeout(2500);
-    const body = await adminPage.locator('body').innerText();
+    await adminPage.getByPlaceholder(/^Search by client/).fill(name);
+    // The search leaves only this matter in the grid (its rows are divs, not <tr>).
+    await expect(adminPage.getByText(name).first()).toBeVisible({ timeout: 20_000 });
+    const grid = adminPage.locator('div.card.overflow-hidden').filter({ hasText: name }).first();
+    const text = await grid.innerText();
     // The truthful fraction is present, and no "n/n" full-completion claim is.
-    expect(body).toContain(`${done}/${total}`);
-    expect(body, 'no false 100% fraction').not.toContain(`${total}/${total}`);
+    expect(text).toContain(`${done}/${total}`);
+    expect(text, 'no false 100% fraction').not.toContain(`${total}/${total}`);
   } finally { await deleteMatter(taskId); }
 });

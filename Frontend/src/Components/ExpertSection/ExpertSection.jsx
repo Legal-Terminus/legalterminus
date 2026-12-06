@@ -41,7 +41,7 @@ const ExpertSection = () => {
         {experts.map((expert, index) => (
           <div key={index} className="expert-card" tabIndex={0}>
             <div className="expert-image-wrap">
-              <img src={expert.image} alt={expert.name} className="expert-img" />
+              <img loading="lazy" decoding="async" src={expert.image} alt={expert.name} className="expert-img" />
               {/* Social stack — shown on hover/focus */}
               <div className="expert-social" aria-hidden="false">
                 <a

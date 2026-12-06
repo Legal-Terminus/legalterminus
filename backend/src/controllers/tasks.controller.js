@@ -38,6 +38,7 @@ import {
 } from '../services/recurringMatters.service.js';
 import { periodObjectOf } from '../services/gstReturnSheet.service.js';
 import { indiaDate } from '../../../shared/workflows/gstReturns.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 // ─── ETA / due-date helpers (E13-S02) ──────────────────────────────────────
 // Add `days` (may be fractional) to an ISO instant, returning an ISO string.
@@ -130,13 +131,33 @@ function dedupeCcEmails(list, primaryEmail) {
   return out;
 }
 
+// #431: the matter page asks for the same few names on every poll. Each user's
+// name fields are kept for 60 s per backend instance, so re-reading a matter or
+// its history within that time costs no user reads. A rename shows within a minute.
+const USER_NAME_TTL_MS = 60_000;
+const userNameCache = new Map(); // uid -> { d: {displayName,name,fullName,email} | null, at }
+
+export function clearUserNameCache() { userNameCache.clear(); }
+
+/** The user's name fields (or null when the user does not exist), cached 60 s. Throws on a read error. */
+async function userNameFields(uid) {
+  const now = Date.now();
+  const hit = userNameCache.get(uid);
+  if (hit && now - hit.at < USER_NAME_TTL_MS) return hit.d;
+  const u = await db.collection('users').doc(uid).get();
+  const raw = u.exists ? u.data() : null;
+  const d = raw ? { displayName: raw.displayName, name: raw.name, fullName: raw.fullName, email: raw.email } : null;
+  if (userNameCache.size > 5000) userNameCache.clear(); // bound memory
+  userNameCache.set(uid, { d, at: now });
+  return d;
+}
+
 export async function resolveUserNames(uids) {
   const unique = [...new Set(uids.filter(Boolean))];
   const byUid = {};
   await Promise.all(unique.map(async (uid) => {
     try {
-      const u = await db.collection('users').doc(uid).get();
-      const d = u.exists ? u.data() : null;
+      const d = await userNameFields(uid);
       byUid[uid] = d ? (d.displayName || d.name || d.fullName || d.email || 'User') : null;
     } catch { byUid[uid] = null; }
   }));
@@ -1777,6 +1798,17 @@ function canApprove(user, matter) {
 // The frontend groups by bucket so a user sees their own queue first, plus the
 // shared pool they can pick up. Admin/manager see all open matters; team members
 // see matters assigned to them (task-level assignedTo) OR steps assigned to them.
+/**
+ * #50 / #192: a step belongs in my My Tasks basket when it is assigned to me (as
+ * primary or one of several) or to nobody (the shared pickup pool).
+ */
+export function inMyBasket(step, uid) {
+  const list = Array.isArray(step.assignedToUids) && step.assignedToUids.length
+    ? step.assignedToUids
+    : (step.assignedTo ? [step.assignedTo] : []);
+  return list.length === 0 || list.includes(uid);
+}
+
 export async function listMySteps(req, res) {
   try {
     const { role, uid } = req.user;
@@ -1784,6 +1816,7 @@ export async function listMySteps(req, res) {
 
     // Resolve the set of OPEN matters in scope.
     const openByDoc = new Map(); // taskId → task data
+    const preloaded = new Map(); // taskId → its active step doc, when already read (#431)
     if (role === 'team_member') {
       // Team members: matters task-assigned to them ∪ matters where a step is
       // assigned to them. Merge both, keep only open ones.
@@ -1801,17 +1834,45 @@ export async function listMySteps(req, res) {
         if (data && (data.status === 'pending' || data.status === 'active')) openByDoc.set(id, data);
       }));
     } else {
-      const snap = await db.collection('tasks').where('status', 'in', ['pending', 'active']).get();
-      snap.docs.forEach((d) => openByDoc.set(d.id, d.data()));
+      // #431: one collection-group query for every ACTIVE step, then read only the
+      // matters whose active step belongs in this basket (mine or unassigned).
+      // This used to read every open matter and then run one step query per
+      // matter, every 15 s, for every admin and manager with My Tasks open.
+      try {
+        const activeSteps = await db.collectionGroup('steps').where('status', '==', 'active').get();
+        for (const d of activeSteps.docs) {
+          const taskRef = d.ref.parent.parent;
+          if (taskRef?.parent?.id !== 'tasks' || preloaded.has(taskRef.id)) continue;
+          if (!inMyBasket(d.data(), uid)) continue;
+          preloaded.set(taskRef.id, d);
+        }
+        const refs = [...preloaded.keys()].map((id) => db.collection('tasks').doc(id));
+        const matters = refs.length ? await db.getAll(...refs) : [];
+        for (const m of matters) {
+          const data = m.exists ? m.data() : null;
+          if (data && (data.status === 'pending' || data.status === 'active')) openByDoc.set(m.id, data);
+        }
+      } catch (err) {
+        // Fail safe to the old full read (e.g. an index still building).
+        logger.warn({ err: err?.message }, 'listMySteps: active-step query failed; reading every open matter');
+        preloaded.clear();
+        const snap = await db.collection('tasks').where('status', 'in', ['pending', 'active']).get();
+        snap.docs.forEach((d) => openByDoc.set(d.id, d.data()));
+      }
     }
 
+    noteReads(req, openByDoc.size + preloaded.size);
     const rows = [];
     await Promise.all(
       [...openByDoc.entries()].map(async ([taskId, t]) => {
-        const active = await db.collection('tasks').doc(taskId).collection('steps')
-          .where('status', '==', 'active').limit(1).get();
-        if (active.empty) return;
-        const stepDoc = active.docs[0];
+        let stepDoc = preloaded.get(taskId);
+        if (!stepDoc) noteReads(req, 1);
+        if (!stepDoc) {
+          const active = await db.collection('tasks').doc(taskId).collection('steps')
+            .where('status', '==', 'active').limit(1).get();
+          if (active.empty) return;
+          stepDoc = active.docs[0];
+        }
         const step = stepDoc.data();
         // #164: a step record can be missing its denormalised title (and even its
         // stepNumber — the doc id IS the step number). Resolve the title from the
@@ -1893,8 +1954,7 @@ export async function listMySteps(req, res) {
       const creatorUids = [...new Set(pending.map((m) => m.createdBy).filter(Boolean))];
       const nameByUid = {};
       await Promise.all(creatorUids.map(async (u) => {
-        const us = await db.collection('users').doc(u).get();
-        const data = us.exists ? us.data() : null;
+        const data = await userNameFields(u); // #431: cached 60 s
         nameByUid[u] = data ? (data.name || data.fullName || data.email || 'User') : 'User';
       }));
       approvals = pending.map((m) => ({
@@ -1971,6 +2031,7 @@ export async function getTask(req, res) {
 
     // Steps live in a subcollection; attach them ordered by stepNumber.
     const stepsSnap = await doc.ref.collection('steps').orderBy('stepNumber').get();
+    noteReads(req, 1 + Math.max(1, stepsSnap.size));
     let steps = stepsSnap.empty
       ? (data.steps ?? []) // back-compat: legacy tasks stored steps inline
       : stepsSnap.docs.map((s) => s.data());
@@ -2057,6 +2118,19 @@ export async function getTask(req, res) {
 // The matter's activity thread: who did what, when, with their comment. Reads
 // the `events` audit subcollection and enriches each entry with the actor's
 // display name. Clients may read their own matter's thread (it's their history).
+/**
+ * #431: `since` for incremental reads. Returns null when absent, the ISO string
+ * when valid, and undefined when present but not a time (the caller answers 400).
+ * ISO strings sort chronologically, so a string bound is a time bound.
+ */
+export function parseSince(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string' || raw.length > 40) return undefined;
+  const t = Date.parse(raw);
+  if (Number.isNaN(t) || !/^\d{4}-\d{2}-\d{2}T/.test(raw)) return undefined;
+  return new Date(t).toISOString();
+}
+
 export async function listTaskEvents(req, res) {
   try {
     const taskRef = db.collection('tasks').doc(req.params.taskId);
@@ -2069,7 +2143,15 @@ export async function listTaskEvents(req, res) {
       return res.status(403).json({ message: 'Forbidden' });
     }
 
-    const snap = await taskRef.collection('events').orderBy('at', 'asc').get();
+    // #431: `?since=<ISO time>` returns only entries after it, so the matter page
+    // reads just what is new instead of the whole history on every change.
+    const since = parseSince(req.query?.since);
+    if (since === undefined) return res.status(400).json({ message: 'The "since" time is not valid.' });
+    let eventsQuery = taskRef.collection('events');
+    // >= with ids: entries written in one batch share a time; the Portal drops repeats by id.
+    if (since) eventsQuery = eventsQuery.where('at', '>=', since);
+    const snap = await eventsQuery.orderBy('at', 'asc').get();
+    noteReads(req, 1 + Math.max(1, snap.size));
     // #199: some writers use their own field names — a reminder records
     // `stepNumber`, a document deletion `stepNumber` + `actorUid`. Read through
     // them here so the feed places those events on their step and names the
@@ -2078,6 +2160,7 @@ export async function listTaskEvents(req, res) {
       const e = d.data();
       return {
         ...e,
+        id: d.id,
         fromStep: e.fromStep ?? e.stepNumber ?? null,
         byUid: e.byUid ?? e.actorUid ?? null,
       };
@@ -2123,8 +2206,7 @@ export async function listTaskEvents(req, res) {
       : [...new Set(events.map((e) => e.byUid).filter(Boolean))];
     const nameByUid = {};
     await Promise.all(uids.map(async (u) => {
-      const us = await db.collection('users').doc(u).get();
-      const d = us.exists ? us.data() : null;
+      const d = await userNameFields(u); // #431: cached 60 s
       nameByUid[u] = d ? (d.name || d.fullName || d.email || 'User') : 'User';
     }));
 
@@ -2139,6 +2221,7 @@ export async function listTaskEvents(req, res) {
 
     res.json({
       data: events.map((e) => ({
+        id: e.id, // #431: lets the Portal merge `since` reads
         type: e.type,
         comment: e.comment ?? null,
         fromStep: e.fromStep ?? null,

@@ -131,6 +131,8 @@ export interface CalendarRow {
   offsetDays: number | null;
   /** LT #398: `month_end_after` — the last day of the month this many months after the period. */
   monthsAfter?: number | null;
+  /** LT #399: per-month exception of a day_of_month rule (period month 01–12 → day). */
+  dayFor?: Record<string, number> | null;
   monthsAfterFor?: Record<string, number> | null;
   /** Where the answer came from, so the screen can offer a revert. */
   source: 'platform' | 'workspace' | 'period';

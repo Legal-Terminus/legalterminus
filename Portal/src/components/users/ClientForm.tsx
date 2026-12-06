@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import ClientRecurringServices from './ClientRecurringServices';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createUser, updateUser, getAllUsers, displayName, type PortalUser } from '../../api/users';
+import { createUser, updateUser, getStaffUsers, displayName, type PortalUser } from '../../api/users';
 import { CONTACT_DESIGNATIONS, CLIENTS_QUERY_KEY, getClientGroups } from '../../api/clients';
 import { getServiceCatalog } from '../../api/services';
 import { assignServiceToClient } from '../../api/tasks';
@@ -91,9 +91,9 @@ export default function ClientForm({ client, onClose, onSuccess }: ClientFormPro
   // LT #205: who handles this client. Same picker staff records use (#151).
   const { data: professionals = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     select: (users: PortalUser[]) => users.filter((u) => u.role !== 'client'),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
 
 

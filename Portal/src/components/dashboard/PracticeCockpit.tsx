@@ -24,19 +24,19 @@ export default function PracticeCockpit() {
     queryKey: ['report-sla', { atRiskDays: AT_RISK_DAYS }],
     queryFn: () => getSlaReport({ atRiskDays: AT_RISK_DAYS }),
     staleTime: 15_000,
-    refetchInterval: 60_000,
+    refetchInterval: 180_000, // #431: was 60 s
   });
   const { data: unassigned } = useQuery({
     queryKey: ['report-unassigned'],
     queryFn: getUnassignedReport,
     staleTime: 15_000,
-    refetchInterval: 60_000,
+    refetchInterval: 180_000, // #431: was 60 s
   });
   const { data: board } = useQuery({
     queryKey: ['matters-board'],
     queryFn: getMattersBoard,
     staleTime: 15_000,
-    refetchInterval: 60_000,
+    refetchInterval: 180_000, // #431: was 60 s
   });
   const { data: tasks } = useQuery({
     queryKey: ['tasks'],

@@ -5,6 +5,9 @@ import { createUserSchema, updateUserSchema, reassignWorkSchema, clientLoginSche
 import { paginationSchema } from '../schemas/common.schema.js';
 import {
   listUsers,
+  listStaff,
+  listPickable,
+  clearStaffCache,
   getUserCounts,
   getUser,
   createUser,
@@ -23,10 +26,19 @@ const router = Router();
 
 // All user-management routes require authentication (BMAD architecture §3.5).
 router.use(verifyToken);
+// #431: the staff and picker lists are cached for 60 s. Any write through this
+// router drops them once it has finished, so the change shows at once.
+router.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', clearStaffCache);
+  next();
+});
 
 // Read + create + edit: admin and manager.
 // NOTE: /counts must be registered before /:uid so it isn't captured as a uid.
 router.get('/',        requireRole('admin', 'manager'), validate(paginationSchema, 'query'), listUsers);
+// #431: staff only, cached 60 s: for assignee and professional pickers.
+router.get('/staff',   requireRole('admin', 'manager'), listStaff);
+router.get('/picker',  requireRole('admin', 'manager'), listPickable); // #431: Create Matter
 router.get('/counts',  requireRole('admin', 'manager'), getUserCounts);
 router.get('/:uid',    requireRole('admin', 'manager'), getUser);
 router.post('/',       requireRole('admin', 'manager'), validate(createUserSchema), createUser);

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { X, Search, Plus, AlertCircle, Loader2 } from 'lucide-react';
 import { assignServiceToClient } from '../../api/tasks';
-import { getAllUsers, displayName } from '../../api/users';
+import { getPickableUsers, displayName } from '../../api/users';
 import { getServiceCatalog, getRecurringServices } from '../../api/services';
 import { getWorkflowDefinitions } from '../../api/workflowDefinitions';
 import { PAYMENT_MODES } from '../../lib/paymentModes';
@@ -51,9 +51,10 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
 
   // Clients for the picker.
   const { data: users = [], isLoading: usersLoading } = useQuery({
-    queryKey: ['portalUsers', 'all'],
-    queryFn: getAllUsers,
-    staleTime: 60_000,
+    queryKey: ['portalUsers', 'picker'],
+    // #431: picker fields from a server-side cache, not every full user document.
+    queryFn: getPickableUsers,
+    staleTime: 5 * 60_000,
   });
   // #179: a matter can be raised under a PROFESSIONAL's name as well as a
   // client's — some work is managed for the professional rather than an end

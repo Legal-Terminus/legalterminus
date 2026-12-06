@@ -3659,6 +3659,19 @@ code the same day, `compare.mjs` reports IDENTICAL; a one-character GST change s
 the last day of the month N months after the period's last month (`tds_return_q`: 1, March → 2), so
 31 Jul / 31 Oct / 31 Jan / 31 May. A dated override still extends one quarter.
 
+**Email fill-ins and default wording (follow-ups, 2026-12-06).** `familyEmailVars` (not GST's
+`emailVars`) adds the period as the firm writes it — `quarterName`, `periodRange`, `financialYear`,
+`monthName` — from the pure `shared/workflows/recurringPeriodVars.js`. A recurring template's default text
+is, in order: the service's own `recurring.templates`, the firm's wording shipped per service key
+(`recurringTemplateDefaults.js`: TDS return #398; EPF / ESI / EPF & ESI #400–#402), the generic text
+(`recurringTemplateDefault`). A `client`-frequency service has a request and a reminder template per
+frequency (`recurring__<key>__request_monthly` …; `family.templateKey(f)` / `reminderTemplateKey(f)`);
+each carries `legacyKey`, so a stored edit of the old single key is used until the firm edits the new one.
+
+**Per-month day exception (#399).** `day_of_month` may carry `dayFor: { 'MM': day }` (MM = the period's
+month; the day is in the following month, validated against that month's length, so it is never clamped).
+`tds_payment` = day 7, `dayFor: { '03': 30 }` (March's TDS is due 30 April).
+
 **Registers with one row per period (#398, TDS Sheet).** A book may set `periodDefault`
 ('quarterly' for TDS) and a `period` column in its record key (TDS: TAN + Return Period). A row typed or
 uploaded without a period gets the period being filed now (`withDefaultPeriod`), so the firm's Excel still
@@ -3667,3 +3680,61 @@ marked `carryForward` from the client's latest earlier row (`sourceClientUid`) b
 and fills the columns set under "Filled from the matter" (`sheets[key].filledFrom = { column: { kind:
 step_done | step_filing_date, step } }`, saved with the columns, Zod + `cleanFilledFrom`) — last change
 wins, as for every derived cell.
+
+## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
+
+**Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday
+(50k free) on a small data set (129 users, 92 matters). The cost was how often things were re-sent
+and re-read, not how much data there is.
+
+**Website (#433, #435).**
+- Blog text stays in `Frontend/src/data/blogContent.js` (the firm's publishing flow and the content
+  guard are unchanged). The Vite plugin `Frontend/scripts/vite-blog-posts.mjs` serves it as virtual
+  modules: `virtual:blog-posts` maps each slug to `() => import('virtual:blog-post/<slug>')`, so each
+  post is its own content-hashed chunk. `BlogPost.jsx` never imports `blogContent.js`.
+- Images are sized to their largest display size and saved as WebP at q72–85; new pictures follow
+  the 300 KB rule in `docs/website-content.md`. Hosting caches `**/*.@(webp|png|jpg|jpeg|gif|svg|avif|ico)`
+  for 7 days; the rule sits before `/assets/**` so hashed assets keep `immutable`.
+
+**Portal bundle (#432).**
+- Pages are `React.lazy` in `Portal/src/routes/lazyPages.ts`; `AppLayout` wraps the `<Outlet>` in
+  `<Suspense>`, so the shell stays while a page loads.
+- `Portal/vite.config.ts` → `build.rolldownOptions.output.codeSplitting.groups`, by priority: react
+  (with router), firebase, tanstack, lucide, capacitor, tiptap, xyflow/dagre, xlsx, jszip, then a
+  catch-all `vendor` limited to `$initial` modules. Priority matters: a group takes its captured
+  modules' dependencies, so react must be captured before tiptap or react-dom lands in the editor chunk.
+- `main.tsx` handles `vite:preloadError` (an old tab asking for a chunk a new deploy removed) by
+  reloading once; a second failure within 30 s shows the error page instead of looping.
+
+**Firestore reads (#431).**
+- *Change check:* `GET /api/tasks/:taskId/version` (`matterVersion.controller.js`, same access rule
+  as `GET /:taskId`) returns four opaque hashes — `matter` (task `updatedAt`, newest step `updatedAt`,
+  status, current step), `events` (count), `documents` (count + `docsChangedAt`), `messages` (count +
+  `messagesChangedAt`). Cost: about 5 reads (count() is 1 read per 1,000 entries).
+  `middleware/matterChange.middleware.js` stamps `docsChangedAt` / `messagesChangedAt` after any 2xx
+  non-GET under `/:taskId/documents` and `/:taskId/messages`, mounted on the paths so new routes are
+  covered. The Portal hook `useMatterChangeWatch` polls every 30 s and invalidates only the changed
+  part; the full queries keep a 5-minute safety-net interval. Chat polls every 10 s while its composer
+  has focus.
+- *Notifications:* `GET /api/notifications` reads the newest 50 (`recipientUid, createdAt desc`);
+  `GET /api/notifications/unread-count` is a count() aggregate. The bell polls the count every 2 min;
+  the list is fetched when opened and again when the count moves. Prune of read notifications older
+  than 7 days is its own bounded query (`recipientUid, read, createdAt`). Both indexes are in
+  `firestore.indexes.json`. Production deploys the API before the indexes finish building, so on
+  FAILED_PRECONDITION (`isMissingIndex`) the list and count fall back to the old unbounded read.
+- *Users:* `GET /api/portal/users/staff` (admin, manager) returns non-client users in picker fields
+  only, cached 60 s per instance and cleared after any user write in `portalUsers.controller.js`.
+  `resolveUserNames` and the history feed share a 60 s per-instance cache of name fields.
+- *Incremental reads:* `GET /api/tasks/:id/events?since=` (inclusive, event `id` returned) and
+  `GET /api/notifications?since=`; the Portal merges by id and does a full read every 5 min. Read
+  flags are set in the Portal cache on mark-read, since a `since` read never returns old items.
+- *My Tasks:* admins and managers: `collectionGroup('steps').where('status','==','active')`
+  (existing collection-group index), filtered to the basket (`inMyBasket`), then `getAll` of those
+  matters only. On a query error it falls back to the old read of every open matter. No
+  `activeStep` copy on the matter: 17 modules write steps, so a copy would drift.
+- *Create Matter picker:* `GET /api/portal/users/picker` (admin, manager): every user in picker
+  fields (`toPickerRow`), 60 s cache. Both user caches are dropped after any non-GET request
+  through `portalUsers.routes.js`.
+- *Read meter:* `middleware/readMeter.middleware.js` on `/api`; hot handlers call `noteReads(req, n)`;
+  logged at `debug` per request. The bill's truth stays the Monitoring read_count metric.
+- *Timers:* Portal polling never runs in a hidden tab (`refetchIntervalInBackground: false`).

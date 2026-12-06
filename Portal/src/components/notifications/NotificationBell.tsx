@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useNotifications } from '../../hooks/useNotifications';
+import { useUnreadCount } from '../../hooks/useNotifications';
 import NotificationList from './NotificationList';
 
 export default function NotificationBell() {
-  const { unreadCount } = useNotifications();
+  const unreadCount = useUnreadCount();
   const [open, setOpen] = useState(false);
 
   return (

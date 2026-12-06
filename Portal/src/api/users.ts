@@ -106,6 +106,21 @@ export const getAllUsers = async (): Promise<PortalUser[]> => {
   return all;
 };
 
+/**
+ * #431: every non-client user (staff and professionals), in the fields a picker
+ * needs. Served from a 60 s backend cache: use this, not getAllUsers(), wherever
+ * only staff are wanted. Admin and manager only, like the full list.
+ */
+export const getStaffUsers = async (): Promise<PortalUser[]> =>
+  (await apiFetch<{ data: PortalUser[] }>(`${BASE}/staff`)).data;
+
+/**
+ * #431: everyone, in the fields the Create Matter picker reads (names, role,
+ * organisation, GST and recurring settings). Served from a 60 s backend cache.
+ */
+export const getPickableUsers = async (): Promise<PortalUser[]> =>
+  (await apiFetch<{ data: PortalUser[] }>(`${BASE}/picker`)).data;
+
 export const getUser = (uid: string) => apiFetch<PortalUser>(`${BASE}/${uid}`);
 
 export const createUser = (body: Partial<PortalUser> & { role: Role }) =>

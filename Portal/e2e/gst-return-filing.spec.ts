@@ -364,8 +364,12 @@ test('#219 a matter created with "Repeats: Quarterly" is quarterly everywhere: t
     await expect(tag).toHaveAttribute('title', 'Filing quarter');
 
     // (c) The sheet: a row in Quarterly with the quarter, never in Monthly.
-    await openView(adminPage, 'Quarterly');
-    await expect(row(adminPage, QORG)).toContainText(quarter, { timeout: 30_000 });
+    // The sheet syncs from matters when opened, at most every 15 s (#279), and
+    // the page does not refresh itself: reopen it until the new row is there.
+    await expect(async () => {
+      await openView(adminPage, 'Quarterly');
+      await expect(row(adminPage, QORG)).toContainText(quarter, { timeout: 5_000 });
+    }).toPass({ timeout: 60_000, intervals: [5_000] });
     await openView(adminPage, 'Monthly');
     await expect(row(adminPage, QORG)).toHaveCount(0);
 

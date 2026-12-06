@@ -8558,6 +8558,68 @@ cloned to QA, anonymised and read-only.
 - Risks / open items: TDS "TY" shipped as "FY"; EPF & ESI shipped as one ready service (clone for separate);
   PR No. and statement status stay manual; GST's reminder day lives on a GST service's catalog entry.
 
+### Hosting and Firestore cost (2026-12-06, #431, #432, #433, #435) 🔄 In progress
+
+November's bill: Hosting downloads 25 GB against a 10 GB free tier, and about 420k Firestore reads a
+weekday against 50k free. **Why a new epic:** cost work across the website, the Portal and the API that
+fits no feature epic. Branch `perf/lt-cost-431-435`. Design: `architecture.md`, "Hosting and Firestore cost".
+- **#435 blog:** one chunk per post, generated at build time from `blogContent.js` (the firm's editing
+  is unchanged). The BlogPost chunk went from 1.24 MB to 17 KB; the largest post is 34 KB.
+- **#433 images:** 18 images recompressed and resized to their displayed size (q100 originals), e.g.
+  Blog-1 1.4 MB → 39 KB, bg-banner 1.0 MB → 73 KB; `pvtltd-types.png` → WebP (1.07 MB → 46 KB);
+  `loading="lazy"` below the fold; public images cached 7 days on Hosting (were `no-store`). No
+  website asset over 300 KB except the video.
+- **#432 Portal:** every page is a lazy chunk; vendor libraries in their own chunks (rolldown
+  `codeSplitting` groups). First load 576 KB → 278 KB (brotli), app entry 17 KB; a code-only build
+  leaves every vendor hash unchanged. A tab open across a deploy reloads once instead of erroring.
+- **#431 reads:** the matter page polls `GET /api/tasks/:id/version` (about 5 reads) every 30 s and
+  reloads only the part that changed; full reloads every 5 min as a safety net. The bell polls an
+  unread count (1 read) every 2 min; the list reads the newest 50, only when opened. Pickers use
+  `GET /api/portal/users/staff` (60 s server cache). User names cached 60 s. Other timers lengthened
+  (My Tasks 60 s, dashboards / board / website orders / Master Sheet / Revenue 120 s, Matters list
+  and Practice cockpit 180 s); reference data 5–10 min.
+- **#431 part 2:** history and notifications read only what is new (`?since=`, merged by id;
+  a full read every 5 min). My Tasks reads every active step in one collection-group query and
+  then only the matters in the person's basket, instead of every open matter plus one step query
+  each. Create Matter's picker comes from `GET /api/portal/users/picker` (60 s server cache, picker
+  fields only). Per-request read estimates at `debug` (`readMeter`), off unless `LOG_LEVEL=debug`.
+- **Not done as written:** `activeStep` copied onto the matter. 17 modules write steps; one missed
+  write would show the wrong work in My Tasks. The collection-group query gets most of the saving
+  with no copy and no backfill. `?q=` search for clients: Firestore has no substring search, so it
+  would scan every client per keystroke; the cached picker list costs nothing per open instead.
+- Risks / open items: the release deploys the API before the two new notification indexes finish
+  building; until then the API falls back to the old unbounded reads (tested), so nothing breaks.
+  Staff now see another person's change within 30 s instead of 10 s. User-visible: no new screen.
+- Local testing beside Ambyflow: other ports, `Portal/e2e/README.md` ("Running beside another app").
+
+### Recurring services follow-ups: placeholders, the firm's wording, two templates per frequency, March TDS (2026-12-06, #398–#403) 🔄 In review
+
+Gaps left after v1.6.0-lt.34 shipped the recurring-services engine. Branch `feat/lt35-recurring-fixes-and-reads`.
+- **Placeholders (#398–#402):** recurring emails (not GST) also fill `{{quarterName}}` ("1st QUARTER" …
+  "4th QUARTER"; empty monthly), `{{periodRange}}` ("APR 2026 TO JUN 2026" / "NOVEMBER 2026"),
+  `{{financialYear}}` ("2026-27") and `{{monthName}}` ("November 2026"; empty quarterly) —
+  `shared/workflows/recurringPeriodVars.js`. GST's fill-ins are unchanged.
+- **The firm's wording as defaults:** `backend/src/services/recurringTemplateDefaults.js`, keyed by the
+  production service keys. TDS Return Filing (#398) request: subject `{{companyName}}_E-TDS RETURN FOR
+  {{quarterName}} ({{periodRange}}) for the FY {{financialYear}}` ("TY" → "FY", owner) and #398's body.
+  EPF (#400), ESI (#401), EPF & ESI (#402): GST-style subject `{{companyName}} - {{serviceName}} -
+  {{periodTitle}}`, #400's request and reminder bodies (owner decision for #402). TDS Payment (#399): the
+  generic text (no wording given). A service's own `recurring.templates` and the firm's edits in Settings
+  still win.
+- **Two templates per frequency (#398 item 8):** a service whose frequency is chosen per client has
+  `recurring__<key>__request_monthly|_quarterly` and `__reminder_monthly|_quarterly`; fixed-frequency
+  services keep one of each. A firm edit saved under the old single key carries over to both.
+- **March TDS payment (#399):** `day_of_month` takes a validated per-month exception `dayFor`;
+  `tds_payment` = the 7th of the next month, March → 30 April. Shown on the Statutory Calendar page.
+- Tests: `recurringEmailDefaults.test.js` (9); backend 687/687. e2e `recurring-services.spec.ts` +2
+  (per-frequency templates, March TDS on the calendar). GST before / after (lt.34 vs branch, same day):
+  IDENTICAL, 35 synthetic + 13 production-clone scenarios.
+- Risks / open items: the shipped EPF-only and ESI-only wording says "EPF & ESI return" (#400's words, owner
+  decision); `{{monthName}}` is empty for a quarterly period, so a monthly wording on a quarterly service
+  reads oddly; the defaults are keyed by the production service keys — a service re-created under another
+  key gets the generic text. User-visible: yes (email wording, Settings → Email templates, Statutory
+  Calendar).
+
 ### Weekly maintenance fixes (2026-12-06, no issue — maintenance run) 🔄 In review
 
 Found by the weekly maintenance check of 2026-12-06 (SRE-style: SLOs, logs, IAM, drift,

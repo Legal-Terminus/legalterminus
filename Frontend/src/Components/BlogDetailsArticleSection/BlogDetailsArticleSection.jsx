@@ -294,7 +294,7 @@ const BlogDetailsArticleSection = () => {
 
             <ul className="blogdetailsarticle-recent-list" role="list">
               <li className="blogdetailsarticle-recent-item">
-                <img src={heroImg} alt="thumbnail" className="blogdetailsarticle-recent-thumb" />
+                <img loading="lazy" decoding="async" src={heroImg} alt="thumbnail" className="blogdetailsarticle-recent-thumb" />
                 <div className="blogdetailsarticle-recent-copy">
                   <time className="blogdetailsarticle-recent-date">December 08, 2023</time>
                   <button className="blogdetailsarticle-recent-title" onClick={() => openPost(1)}>
@@ -304,7 +304,7 @@ const BlogDetailsArticleSection = () => {
               </li>
 
               <li className="blogdetailsarticle-recent-item">
-                <img src={heroImg} alt="thumbnail" className="blogdetailsarticle-recent-thumb" />
+                <img loading="lazy" decoding="async" src={heroImg} alt="thumbnail" className="blogdetailsarticle-recent-thumb" />
                 <div className="blogdetailsarticle-recent-copy">
                   <time className="blogdetailsarticle-recent-date">November 30, 2023</time>
                   <button className="blogdetailsarticle-recent-title" onClick={() => openPost(2)}>
@@ -314,7 +314,7 @@ const BlogDetailsArticleSection = () => {
               </li>
 
               <li className="blogdetailsarticle-recent-item">
-                <img src={heroImg} alt="thumbnail" className="blogdetailsarticle-recent-thumb" />
+                <img loading="lazy" decoding="async" src={heroImg} alt="thumbnail" className="blogdetailsarticle-recent-thumb" />
                 <div className="blogdetailsarticle-recent-copy">
                   <time className="blogdetailsarticle-recent-date">November 12, 2023</time>
                   <button className="blogdetailsarticle-recent-title" onClick={() => openPost(3)}>

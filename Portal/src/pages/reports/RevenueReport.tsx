@@ -11,7 +11,7 @@ export default function RevenueReportPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['report-revenue'],
     queryFn: getRevenueReport,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000, // #431: was 30 s
   });
 
   const onExport = async () => {

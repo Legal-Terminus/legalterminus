@@ -10,6 +10,7 @@ import {
   normalizeUserProfile,
 } from '../services/userService.js';
 import { afterClientProfileWrite } from '../services/clientName.service.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 /**
  * Unified user-management controller (BMAD architecture §3.5).
@@ -53,6 +54,73 @@ async function resolveProfessional(professionalUid) {
     professionalTitle: p.name || p.fullName || p.email || null,
   };
 }
+
+/* ================= STAFF LIST (#431) ================= */
+// GET /api/portal/users/staff: every non-client user, in the few fields an
+// assignee or professional picker needs. The matter page and the pickers used to
+// page through ALL users (clients included) just to keep the staff, on every load
+// and window focus. The list is cached here for 60 s and cleared whenever this
+// controller writes a user, so a new or edited staff member shows at once.
+const STAFF_CACHE_TTL_MS = 60_000;
+const NON_CLIENT_ROLES = VALID_ROLES.filter((r) => r !== 'client');
+let staffCache = null; // { at, data }
+let pickerCache = null; // { at, data }
+
+/** Drop both cached lists. Called after every write through the users router. */
+export function clearStaffCache() { staffCache = null; pickerCache = null; }
+
+export function toStaffRow(uid, d) {
+  return clean({
+    uid,
+    name: d.name,
+    fullName: d.fullName,
+    email: d.email ?? '',
+    role: d.role,
+    designation: d.designation,
+    createdAt: d.createdAt,
+  });
+}
+
+export const listStaff = async (_req, res) => {
+  try {
+    if (!staffCache || Date.now() - staffCache.at > STAFF_CACHE_TTL_MS) {
+      const snap = await db.collection(COLLECTION).where('role', 'in', NON_CLIENT_ROLES).get();
+      staffCache = { at: Date.now(), data: snap.docs.map((doc) => toStaffRow(doc.id, doc.data())) };
+      noteReads(_req, Math.max(1, snap.size));
+    }
+    res.status(200).json({ data: staffCache.data });
+  } catch (error) {
+    logger.error({ err: error }, 'Error listing staff');
+    res.status(500).json({ message: 'Could not load the staff list. Please try again.' });
+  }
+};
+
+/** #431: the Create Matter picker's row: a staff row plus the client fields it reads. */
+export function toPickerRow(uid, d) {
+  return clean({
+    ...toStaffRow(uid, d),
+    organisation: d.organisation,
+    gstReturnFrequency: d.gstReturnFrequency,
+    recurring: d.recurring,
+  });
+}
+
+// GET /api/portal/users/picker: everyone, in picker fields. Create Matter used to
+// page through every full user document on each open; this is served from a 60 s
+// cache (cleared on any user write here), so opening the modal is usually free.
+export const listPickable = async (_req, res) => {
+  try {
+    if (!pickerCache || Date.now() - pickerCache.at > STAFF_CACHE_TTL_MS) {
+      const snap = await db.collection(COLLECTION).get();
+      pickerCache = { at: Date.now(), data: snap.docs.map((doc) => toPickerRow(doc.id, doc.data())) };
+      noteReads(_req, Math.max(1, snap.size));
+    }
+    res.status(200).json({ data: pickerCache.data });
+  } catch (error) {
+    logger.error({ err: error }, 'Error listing users for the picker');
+    res.status(500).json({ message: 'Could not load the list of people. Please try again.' });
+  }
+};
 
 /* ================= LIST USERS ================= */
 // GET /api/portal/users?role=client|team_member|manager|admin  (role optional)

@@ -140,7 +140,7 @@ function CouponForm({ existing }: { existing: Coupon | null }) {
   const [touched, setTouched] = useState(false);
   const [search, setSearch] = useState('');
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
-  const { data: products } = useQuery({ queryKey: PRICING_QUERY_KEY, queryFn: getPricing, staleTime: 60_000 });
+  const { data: products } = useQuery({ queryKey: PRICING_QUERY_KEY, queryFn: getPricing, staleTime: 5 * 60_000 /* #431: reference data */ });
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (products ?? []).filter((p) => !q || p.label.toLowerCase().includes(q) || p.code.toLowerCase().includes(q));

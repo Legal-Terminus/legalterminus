@@ -35,13 +35,13 @@ export default function ClientCockpit() {
     queryKey: ['tasks'],
     queryFn: () => getTasks(),
     staleTime: 5_000,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000, // #431: was 30 s
   });
   const { data: requestsRes } = useQuery({
     queryKey: MY_SERVICE_REQUESTS_KEY,
     queryFn: getMyServiceRequests,
     staleTime: 5_000,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000, // #431: was 30 s
   });
   // Orders still without a matter: waiting for approval, or refunded before it.
   const requests = requestsRes?.data.filter((o) => o.stage !== 'approved');

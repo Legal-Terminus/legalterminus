@@ -12,6 +12,7 @@ import {
 import { useToast } from '../common/toastContext';
 import { useConfirm } from '../common/confirmContext';
 import { useAuthStore } from '../../store/authStore';
+import { MATTER_FULL_RELOAD_MS } from '../../hooks/useMatterChangeWatch';
 
 // #187: one place that maps the stored uploader role to what users see, so the
 // badge, the filter and the uploader sort can never disagree. Documents uploaded
@@ -68,7 +69,8 @@ export default function DocumentsPanel({ taskId, isStaff, workflowType }: { task
     queryKey: ['documents', taskId],
     queryFn: () => getDocuments(taskId),
     staleTime: 5_000,
-    refetchInterval: 20_000,
+    // #431: the matter page's change check reloads this when documents change.
+    refetchInterval: MATTER_FULL_RELOAD_MS,
   });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents', taskId] });

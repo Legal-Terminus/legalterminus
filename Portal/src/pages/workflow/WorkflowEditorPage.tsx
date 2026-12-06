@@ -16,7 +16,7 @@ import {
   type WorkflowDefinition,
 } from '../../api/workflowDefinitions';
 import { getServiceCatalog } from '../../api/services';
-import { getAllUsers, displayName, type PortalUser } from '../../api/users';
+import { getStaffUsers, displayName, type PortalUser } from '../../api/users';
 import { ROLES } from '../../lib/roles';
 
 /** #192: roles that can be given a step (never a client or a view-only professional). */
@@ -127,11 +127,11 @@ export default function WorkflowEditorPage() {
   // #192 (reopened): the editor offers "Who does this? → Specific people".
   const { data: people = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     select: (users: PortalUser[]) => users
       .filter((u) => STAFF_ROLE_KEYS.has(u.role))
       .map((u) => ({ uid: u.uid, name: displayName(u) })),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
 
   const { data: catalog } = useQuery({
