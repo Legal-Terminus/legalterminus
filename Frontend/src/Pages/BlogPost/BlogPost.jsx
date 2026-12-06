@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { getPostBySlug, getRelatedPosts, posts, CATEGORIES } from "../../data/blogData";
-import { blogContent } from "../../data/blogContent";
+// #435: one lazily loaded chunk per post, generated from data/blogContent.js by
+// scripts/vite-blog-posts.mjs. Opening a post downloads only that post's text.
+import postLoaders from "virtual:blog-posts";
 import "./BlogPost.css";
 
 const BlogPost = () => {
@@ -18,37 +20,25 @@ const BlogPost = () => {
       : `https://legalterminus.com/blog/${slug}`,
   );
 
-  // Locally stored articles render immediately, no network round-trip.
-  const localContent = blogContent[slug] || null;
-
-  const [content, setContent] = useState(null);
-  const [loading, setLoading] = useState(!localContent);
-  const [error, setError] = useState(false);
+  // The loaded text, tagged with its slug: while it belongs to another post (or
+  // nothing yet), this post is still loading. No state is set synchronously.
+  const [loaded, setLoaded] = useState({ slug: null, html: null });
 
   useEffect(() => {
     if (!post) { navigate("/blog", { replace: true }); return; }
-    if (localContent) return;
-
-    setLoading(true);
-    setError(false);
-    setContent(null);
-
-    // #184: bodies are bundled, not fetched — WordPress is decommissioned. Loaded
-    // via dynamic import so the ~1MB of article HTML is a separate chunk that only
-    // downloads when someone actually opens a post, not on every page of the site.
+    // #184: bodies are bundled, not fetched (WordPress is decommissioned).
+    const load = postLoaders[slug] ?? (() => Promise.resolve({ default: null }));
     let cancelled = false;
-    import("../../data/blogContent")
-      .then(({ postContent }) => {
-        if (cancelled) return;
-        const html = postContent[slug];
-        if (html) setContent(html); else setError(true);
-      })
-      .catch(() => { if (!cancelled) setError(true); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+    load()
+      .then(({ default: html }) => { if (!cancelled) setLoaded({ slug, html: html || null }); })
+      .catch(() => { if (!cancelled) setLoaded({ slug, html: null }); });
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
 
-  const displayContent = localContent || content;
+  const loading = loaded.slug !== slug;
+  const error = !loading && !loaded.html;
+  const displayContent = loading ? null : loaded.html;
 
   if (!post) return null;
 
