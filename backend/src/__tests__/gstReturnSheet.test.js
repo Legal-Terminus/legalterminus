@@ -86,7 +86,7 @@ test('keys are scoped to the sheet: the same GSTIN and period in Monthly and Qua
   assert.equal(sheetRecordKey(q, v), 'gst_return_quarterly:29AAGCD6082L1Z4|OCTOBER2026');
   assert.equal(sheetRecordKey(m, { gstin: 'X' }), null);
   // Non-exclusive books are unchanged.
-  assert.equal(sheetRecordKey(resolveSheet('tds'), { tan: 'abc' }), 'ABC');
+  assert.equal(sheetRecordKey(resolveSheet('tds'), { tan: 'abc', period: 'Q2 2026-27' }), 'ABC|Q22026-27');
 });
 
 test('the firm\'s headings upload cleanly; Sl. No. skipped; an upload matches only rows of its own sheet', () => {

@@ -42,7 +42,14 @@ export interface WsSheet {
   source: { kind: string } | null;
   /** #279: 'monthly' | 'quarterly' on the GST Return Filing sheets — drives the Return Period filter. */
   frequency?: 'monthly' | 'quarterly' | null;
+  /** LT #398: a register with one row per period (TDS: quarterly). */
+  periodDefault?: 'monthly' | 'quarterly' | null;
+  /** LT #398: columns filled from the linked matters' tasks. */
+  filledFrom?: Record<string, FilledFrom>;
 }
+
+/** LT #398: a column filled from a task of the matter — done (Yes / No) or its filing date. */
+export interface FilledFrom { kind: 'step_done' | 'step_filing_date'; step: number }
 
 export interface WsModule {
   module: { key: ModuleKey; label: string };
@@ -89,8 +96,11 @@ export const deleteWorksheetRecord = (sheet: string, id: string) =>
   apiFetch<{ id: string; deleted: true }>(`${sheetPath(sheet)}/records/${id}`, { method: 'DELETE' });
 
 export interface ColumnEdit { key?: string; label: string; type?: FieldType; options?: string[]; hidden?: boolean }
-export const putWorksheetColumns = (sheet: string, columns: ColumnEdit[], linkedServices?: string[]) =>
-  apiFetch<WsSheet>(`${sheetPath(sheet)}/columns`, { method: 'PUT', body: JSON.stringify({ columns, ...(linkedServices ? { linkedServices } : {}) }) });
+export const putWorksheetColumns = (sheet: string, columns: ColumnEdit[], linkedServices?: string[], filledFrom?: Record<string, FilledFrom>) =>
+  apiFetch<WsSheet>(`${sheetPath(sheet)}/columns`, {
+    method: 'PUT',
+    body: JSON.stringify({ columns, ...(linkedServices ? { linkedServices } : {}), ...(filledFrom ? { filledFrom } : {}) }),
+  });
 
 /** #280 / #279: replace one dropdown column's options (admin, manager, team member). */
 export const putWorksheetOptions = (sheet: string, field: string, options: string[]) =>

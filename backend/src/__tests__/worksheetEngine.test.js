@@ -3,6 +3,7 @@
  * matching against the firm's Excel files, upload planning, the trademark
  * renewal milestones, KYC due dates and which reminder is due.
  */
+import { duePeriod, indiaDate } from '../../../shared/workflows/gstReturns.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SHEETS, BOOKS, MODULES } from '../config/worksheetDefinitions.js';
@@ -17,6 +18,9 @@ import { toStaffList, staffName } from '../services/worksheetStaff.service.js';
 const labels = (sheet) => sheet.columns.filter((c) => !c.hidden).map((c) => c.label.toUpperCase());
 
 /* ── Definitions ────────────────────────────────────────────────────────── */
+
+// LT #398: a TDS row without a Return Period is the quarter being filed now.
+const THIS_QUARTER = duePeriod('quarterly', indiaDate()).title;
 
 test('five trademark reports share one book; fourteen company worksheets each have their own', () => {
   assert.deepEqual(MODULES.trademark.sheets, ['tm_master', 'tm_register', 'tm_opposition_raised', 'tm_opposition_received', 'tm_assignment']);
@@ -380,7 +384,8 @@ test('#280 the TDS Sheet has the firm\'s columns, in the firm\'s order, after th
   assert.equal(sheets[sheets.indexOf('gst') + 1], 'tds');
   const tds = resolveSheet('tds');
   assert.deepEqual(tds.columns.map((c) => c.label), [
-    'Company Name', 'Assigned to', 'Checker', 'Client', 'TAN NO', 'USER ID', 'Traces Password', 'IT Password',
+    // LT #398: one row per quarter — Return Period after TAN NO.
+    'Company Name', 'Assigned to', 'Checker', 'Client', 'TAN NO', 'Return Period', 'USER ID', 'Traces Password', 'IT Password',
     'TDS Data Received', 'Excel Prepared', 'Final Excel Mail to Client', 'Challan paid by client',
     'SALARY (Form 138) FILING DATE', 'NON-SALARY (form 140) FILING DATE', 'SALARY (Form 138) PR NO',
     'NON-SALARY (form 140) PR NO', 'STATEMENT STATUS 26Q (Form 140)', 'STATEMENT STATUS 24Q (Form 138)',
@@ -392,7 +397,7 @@ test('#280 the TDS Sheet has the firm\'s columns, in the firm\'s order, after th
     'Client', 'TDS Data Received', 'Excel Prepared', 'Final Excel Mail to Client', 'Challan paid by client',
   ]);
   assert.equal(tds.serial, true);
-  assert.deepEqual(tds.recordKey, ['tan']);
+  assert.deepEqual(tds.recordKey, ['tan', 'period']); // LT #398: one row per quarter
   // Not shared with another sheet.
   assert.deepEqual(tds.memberships.map((m) => m.key), ['tds']);
 });
@@ -414,7 +419,8 @@ test('#280 the firm\'s TDS headings (as typed, wrapped and with "Sl. No.") all m
   assert.equal(v.salary_filing_date, '2026-10-27');
   // A PR number read as a number from Excel is kept whole, as text.
   assert.equal(v.salary_pr_no, '752309600068224');
-  assert.equal(plan.creates[0].key, 'BBNO00252A');
+  // LT #398: the firm's file has no Return Period, so its rows are this quarter's (TAN + quarter).
+  assert.equal(plan.creates[0].key, `BBNO00252A|${THIS_QUARTER.toUpperCase().replace(/\s+/g, '')}`);
 });
 
 test('#280 staff edit a dropdown\'s options; every sheet, the form and uploads see the new list', () => {
@@ -509,7 +515,7 @@ test('#280 upload: names and emails become the person; an unknown or ambiguous n
     ['B Ltd', 'Ajay Sir', 'Same Name', 'TAN0000002'],
   ];
   const plan = planImport({ sheet, fields: bookFields('tds'), headers, rows, staff: STAFF });
-  assert.deepEqual(plan.creates[0].values, { company_name: 'A Ltd', assigned_to: 'u-ajay', checker: 'u-rina', tan: 'TAN0000001' });
+  assert.deepEqual(plan.creates[0].values, { company_name: 'A Ltd', assigned_to: 'u-ajay', checker: 'u-rina', tan: 'TAN0000001', period: THIS_QUARTER });
   assert.equal(plan.creates[1].values.assigned_to, 'Ajay Sir');
   assert.equal(plan.creates[1].values.checker, 'Same Name');
   assert.deepEqual(plan.warnings.map((w) => [w.row, w.column]), [[3, 'Assigned to'], [3, 'Checker']]);
@@ -517,7 +523,9 @@ test('#280 upload: names and emails become the person; an unknown or ambiguous n
   assert.match(plan.warnings[1].message, /more than one staff member/);
 
   // A row typed before (a name) is updated to the person when the file names them.
-  const existingByKey = new Map([['TAN0000001', { id: 'r1', values: { tan: 'TAN0000001', assigned_to: 'Ajay Kumar' }, sheets: ['tds'] }]]);
+  // LT #398: this quarter's row of that TAN.
+  const thisQuarterKey = `TAN0000001|${THIS_QUARTER.toUpperCase().replace(/\s+/g, '')}`;
+  const existingByKey = new Map([[thisQuarterKey, { id: 'r1', values: { tan: 'TAN0000001', period: THIS_QUARTER, assigned_to: 'Ajay Kumar' }, sheets: ['tds'] }]]);
   const again = planImport({ sheet, fields: bookFields('tds'), headers, rows: [rows[0]], existingByKey, staff: STAFF });
   assert.equal(again.updates[0].values.assigned_to, 'u-ajay');
   assert.equal(again.updates[0].changed, true);

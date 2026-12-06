@@ -888,6 +888,8 @@ export interface WsSheetLite {
     choices?: { value: string; label: string; active: boolean }[];
   }[];
   serial?: boolean;
+  /** LT #398: columns filled from the linked matters' tasks. */
+  filledFrom?: Record<string, { kind: 'step_done' | 'step_filing_date'; step: number }>;
 }
 
 /** Every record of a sheet (all pages). */
@@ -939,7 +941,10 @@ export async function getWorksheetSheet(module: 'trademark' | 'company' | 'gst_r
 export async function restoreWorksheetColumns(snapshot: WsSheetLite): Promise<void> {
   const api = await apiAs('admin');
   const res = await api.put(`/api/worksheets/sheets/${snapshot.key}/columns`, {
-    data: { columns: snapshot.columns.map((c) => ({ key: c.key, label: c.label, hidden: c.hidden })), linkedServices: snapshot.linkedServices },
+    data: {
+      columns: snapshot.columns.map((c) => ({ key: c.key, label: c.label, hidden: c.hidden })),
+      linkedServices: snapshot.linkedServices, filledFrom: snapshot.filledFrom ?? {},
+    },
   });
   if (!res.ok()) throw new Error(`restoreWorksheetColumns failed: ${res.status()} ${await res.text()}`);
   await api.dispose();

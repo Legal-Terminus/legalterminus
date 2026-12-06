@@ -4,7 +4,7 @@ import { getDb, getBucket } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
 import { BOOKS, SHEETS, MODULES } from '../config/worksheetDefinitions.js';
 import {
-  resolveSheet, bookFields, computeValues, cleanRecordValues, sheetRecordKey, applyColumnEdit, applyOptionsEdit,
+  resolveSheet, bookFields, computeValues, cleanRecordValues, sheetRecordKey, withDefaultPeriod, applyColumnEdit, applyOptionsEdit,
   planImport, encodeCursor, decodeCursor, withStaffChoices,
 } from '../services/worksheetEngine.service.js';
 import { loadWorksheetStaff } from '../services/worksheetStaff.service.js';
@@ -260,8 +260,9 @@ export async function createRecord(req, res) {
     const { db, sheet, fields } = ctx;
     // #279: secret cells are taken out first and kept, as typed, under `secrets`.
     const split = splitSecretValues(sheet.book, req.body.values);
-    const values = dropNulls(cleanRecordValues(fields, split.values, { staff: await staffFor(db, fields) }));
-    if (Object.keys(values).length === 0 && Object.keys(split.secrets).length === 0) return res.status(400).json({ message: 'Fill in at least one column.' });
+    const typed = dropNulls(cleanRecordValues(fields, split.values, { staff: await staffFor(db, fields) }));
+    if (Object.keys(typed).length === 0 && Object.keys(split.secrets).length === 0) return res.status(400).json({ message: 'Fill in at least one column.' });
+    const values = withDefaultPeriod(sheet, typed); // LT #398
     await checkMatters(db, sheet, fields, values);
     await guardMatterLink(db, sheet, values.matter, values);
     const sealed = secretWrites(sheet.book, { values, incoming: split.secrets });
@@ -329,7 +330,7 @@ export async function updateRecord(req, res) {
       }
       // Merged inside the transaction so two people editing different cells
       // of the same row never overwrite each other.
-      const values = dropNulls({ ...(rec.data.values ?? {}), ...patch });
+      const values = withDefaultPeriod(sheet, dropNulls({ ...(rec.data.values ?? {}), ...patch })); // LT #398
       const recordKey = sheetRecordKey(sheet, values);
       if (recordKey && recordKey !== rec.data.recordKey) {
         const dup = await tx.get(db.collection(RECORDS).where('book', '==', sheet.book).where('recordKey', '==', recordKey).limit(2));

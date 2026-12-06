@@ -22,7 +22,9 @@ import { logger } from '../config/logger.js';
 import { BOOKS, SHEETS } from '../config/worksheetDefinitions.js';
 import { bookFields, resolveSheet, sheetRecordKey } from './worksheetEngine.service.js';
 import { gstReturnServiceKeys } from './gstMatterTags.service.js';
-import { deriveMatterRow, derivedFieldsOf, mergeMatterRow, sheetForMatter } from './matterSheet.service.js';
+import { carryForwardValues, deriveMatterRow, derivedFieldsOf, mergeMatterRow, sheetForMatter } from './matterSheet.service.js';
+import { familyOfTask, recurringFamilies } from './recurringFamilies.service.js';
+import { periodObjectOf } from './gstReturnSheet.service.js';
 
 const RECORDS = 'worksheetRecords';
 const MAX_MATTERS = 1000;
@@ -56,7 +58,11 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
   const linked = [...new Set(sheets.flatMap((s) => s.linkedServices))].sort().slice(0, 30);
   if (!linked.length) return { skipped: 'no_services' };
   const fields = bookFields(bookKey, config);
-  const keys = derivedFieldsOf(fields);
+  // LT #398: columns the matters' tasks fill (the sheets' "Filled from" settings).
+  const filledFrom = Object.assign({}, ...Object.values(SHEETS).filter((s) => s.book === bookKey)
+    .map((s) => resolveSheet(s.key, config)?.filledFrom ?? {}));
+  const keys = derivedFieldsOf(fields, filledFrom);
+  const hasPeriod = fields.some((f) => f.key === 'period');
 
   const stateRef = db.collection('system').doc(`worksheetSync_${bookKey}`);
   const claim = await db.runTransaction(async (tx) => {
@@ -87,12 +93,19 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
       for (const d of rs.docs) if (!linkedRows.has(d.data().sourceMatterId)) linkedRows.set(d.data().sourceMatterId, d);
     }
 
+    // LT #398: a recurring matter's period (in a register with a Return Period).
+    const families = hasPeriod ? await recurringFamilies() : [];
+    const needSteps = Object.keys(filledFrom).length > 0;
     const plans = [];
     for (const task of tasks) {
       const sheetDef = sheetForMatter(sheets, task.serviceKey);
       if (!sheetDef) continue;
       const sheet = resolveSheet(sheetDef.key, config);
-      const next = deriveMatterRow({ fields, task, client: clients.get(task.clientUid) ?? null });
+      const client = clients.get(task.clientUid) ?? null;
+      const family = hasPeriod ? familyOfTask(task, families) : null;
+      const period = family ? periodObjectOf(task, family.frequencyOf(task, client)) : null;
+      const steps = needSteps ? (await db.collection('tasks').doc(task.id).collection('steps').get()).docs.map((d) => d.data()) : [];
+      const next = deriveMatterRow({ fields, task, client, period, steps, filledFrom });
       plans.push({ task, sheet, next, row: linkedRows.get(task.id) ?? null });
     }
 
@@ -111,9 +124,18 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
     }
 
     // Merge; a record key another row holds is left off this one.
+    const carries = fields.some((f) => f.carryForward);
     for (const p of plans) {
       const d = p.row?.data();
       p.merge = mergeMatterRow({ values: d?.values ?? {}, derived: d?.derived }, p.next, keys);
+      // LT #398: a new period's row starts with the client's details (columns
+      // marked carryForward: TAN, user id, passwords …) from its latest earlier
+      // row — before its key is made, since the TAN is part of it.
+      if (carries && !p.row && p.task.clientUid) {
+        const prev = await db.collection(RECORDS).where('book', '==', bookKey).where('sourceClientUid', '==', p.task.clientUid).get();
+        const latest = prev.docs.map((x) => x.data()).sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
+        if (latest) Object.assign(p.merge.values, carryForwardValues(fields, latest.values, p.merge.values));
+      }
       p.key = sheetRecordKey(p.sheet, p.merge.values);
     }
     const holders = new Map();
@@ -136,15 +158,17 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
         const values = Object.fromEntries(Object.entries(p.merge.values).filter(([, v]) => v != null));
         batch.set(db.collection(RECORDS).doc(), {
           module: BOOKS[bookKey].module, book: bookKey, sheets: [p.sheet.key], values, derived: p.merge.derived,
-          recordKey: p.key ?? null, sourceMatterId: p.task.id, images: {}, reminderDue: null, remindersSent: {},
+          recordKey: p.key ?? null, sourceMatterId: p.task.id, sourceClientUid: p.task.clientUid ?? null,
+          images: {}, reminderDue: null, remindersSent: {},
           createdAt: p.task.createdAt ?? nowIso, createdBy: ACTOR, updatedAt: nowIso, updatedBy: ACTOR, source: 'matter',
         });
         totals.created += 1;
       } else {
         const d = p.row.data();
         const relinked = d.sourceMatterId !== p.task.id;
-        if (!p.merge.changed && !relinked && (d.recordKey ?? null) === (p.key ?? null)) continue;
+        if (!p.merge.changed && !relinked && (d.recordKey ?? null) === (p.key ?? null) && (d.sourceClientUid || !p.task.clientUid)) continue;
         const update = { derived: p.merge.derived, recordKey: p.key ?? null, sourceMatterId: p.task.id, updatedAt: nowIso, updatedBy: ACTOR };
+        if (!d.sourceClientUid && p.task.clientUid) update.sourceClientUid = p.task.clientUid;
         // An adopted row keeps the sheets it is in; a new link adds the matter's sheet.
         if (!(d.sheets ?? []).includes(p.sheet.key)) update.sheets = FieldValue.arrayUnion(p.sheet.key);
         for (const [k, v] of Object.entries(p.merge.set)) update[`values.${k}`] = v == null ? FieldValue.delete() : v;

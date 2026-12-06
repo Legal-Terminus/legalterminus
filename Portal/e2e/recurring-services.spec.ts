@@ -1,5 +1,8 @@
 import { test, expect } from './fixtures';
-import { apiAs, deleteDefinition, deleteMatter, getMatter } from './api';
+import {
+  apiAs, deleteDefinition, deleteMatter, getMatter, getWorksheetSheet, listWorksheet, restoreWorksheetColumns,
+  type WsRecordLite, type WsSheetLite,
+} from './api';
 import { env } from './helpers';
 
 /**
@@ -20,6 +23,7 @@ const fy = (y: number) => `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
 const client = () => env('E2E_CLIENT_UID');
 let defId = '';
 const matters: string[] = [];
+let tdsBefore: WsSheetLite | null = null;
 
 async function admin() { return apiAs('admin'); }
 
@@ -62,6 +66,14 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  if (tdsBefore) await restoreWorksheetColumns(tdsBefore).catch(() => {});
+  {
+    const a = await admin();
+    for (const r of await listWorksheet('admin', 'tds').catch(() => [] as WsRecordLite[])) {
+      if (String(r.values.period ?? '').endsWith(fy(year))) await a.delete(`/api/worksheets/sheets/tds/records/${r.id}`).catch(() => {});
+    }
+    await a.dispose();
+  }
   const a = await admin();
   await a.put(`/api/portal/users/${client()}/recurring`, { data: { serviceKey: KEY, frequency: null } }).catch(() => {});
   await a.put(`/api/service-config/${CATEGORY}/${KEY}/recurring`, { data: { frequency: null } }).catch(() => {});
@@ -142,13 +154,51 @@ test('the filing task cannot be completed without its filing date', async () => 
   } finally { await a.dispose(); }
 });
 
+test('the TDS Sheet linked to the service: one row per quarter, filled from the tasks, the client\'s details carried forward', async () => {
+  tdsBefore = await getWorksheetSheet('company', 'tds');
+  await restoreWorksheetColumns({
+    ...tdsBefore, linkedServices: [...tdsBefore.linkedServices, KEY],
+    filledFrom: { tds_data_received: { kind: 'step_done', step: 1 }, salary_filing_date: { kind: 'step_filing_date', step: 2 } },
+  });
+  // The run's far-future year makes each quarter's Return Period unique to this run.
+  const rowOf = async (quarter: string): Promise<WsRecordLite | undefined> => {
+    const a = await admin();
+    await a.get('/api/worksheets/sheets/tds/records?limit=1'); // opening the sheet runs the sync
+    await a.dispose();
+    return (await listWorksheet('admin', 'tds')).find((r) => r.values.period === `${quarter} ${fy(year)}`);
+  };
+  let q2: WsRecordLite | undefined;
+  await expect(async () => { q2 = await rowOf('Q2'); expect(q2).toBeTruthy(); }).toPass({ timeout: 30_000 });
+  const q1 = await rowOf('Q1');
+  expect(q1?.values.period).toBe(`Q1 ${fy(year)}`);
+  expect(q2!.values.period).toBe(`Q2 ${fy(year)}`);
+  // Q2's first task was completed above; Q1's was not.
+  expect(q2!.values.tds_data_received).toBe('Yes');
+  expect(q1?.values.tds_data_received).toBe('No');
+
+  // A person types the TAN on Q2; the next quarter's row starts with it.
+  const a = await admin();
+  const tan = `TAN${String(Date.now()).slice(-7)}`;
+  const res = await a.patch(`/api/worksheets/sheets/tds/records/${q2!.id}`, { data: { values: { tan } } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  await a.dispose();
+  const q3 = (await runPeriods(`${year + 1}-01-01`)).opened.filter((o) => o.family === KEY);
+  expect(q3.map((o) => o.period)).toEqual([`${fy(year)}-Q3`]);
+  matters.push(q3[0].taskId);
+  await new Promise((r) => setTimeout(r, 16_000)); // past the sync's 15-second recency window
+  let row3: WsRecordLite | undefined;
+  await expect(async () => { row3 = await rowOf('Q3'); expect(row3).toBeTruthy(); }).toPass({ timeout: 30_000 });
+  expect(row3!.values.period).toBe(`Q3 ${fy(year)}`);
+  expect(row3!.values.tan).toBe(tan);
+});
+
 test('stop on the matter switches the client off for this service only', async () => {
   const a = await admin();
   try {
     const res = await a.put(`/api/tasks/${matters[1]}/gst-auto-creation`, { data: { on: false } });
     expect(res.ok(), await res.text()).toBeTruthy();
     expect((await res.json()).gstAutoCreation).toBeNull();
-    expect((await runPeriods(`${year + 1}-01-01`)).opened.filter((o) => o.family === KEY)).toHaveLength(0);
+    expect((await runPeriods(`${year + 1}-04-01`)).opened.filter((o) => o.family === KEY)).toHaveLength(0);
   } finally { await a.dispose(); }
 });
 
