@@ -35,7 +35,10 @@ test('admin creates a matter via the modal, then it can be deleted', async ({ ad
   await expect(adminPage.getByRole('heading', { name: 'Create Matter' })).toBeVisible();
 
   await adminPage.getByPlaceholder(/search clients/i).fill('E2E Client');
-  await adminPage.getByRole('button', { name: /E2E Client/ }).first().click();
+  // Inside the dialog only: until the client list loads (slow on QA) the first
+  // "E2E Client" button on the page is a matters-list row behind the dialog.
+  const dialog = adminPage.locator('div.fixed.inset-0').filter({ has: adminPage.getByRole('heading', { name: 'Create Matter' }) });
+  await dialog.getByRole('button', { name: /E2E Client/ }).first().click({ timeout: 60_000 });
   // #104: Organisation is required on the matter (prefilled from the client, but
   // fill it explicitly so the test doesn't depend on the client's profile org).
   await adminPage.getByLabel('Organisation name').fill('E2E Test Org');
