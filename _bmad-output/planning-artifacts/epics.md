@@ -8558,6 +8558,33 @@ cloned to QA, anonymised and read-only.
 - Risks / open items: TDS "TY" shipped as "FY"; EPF & ESI shipped as one ready service (clone for separate);
   PR No. and statement status stay manual; GST's reminder day lives on a GST service's catalog entry.
 
+### Hosting and Firestore cost (2026-12-06, #431, #432, #433, #435) 🔄 In progress
+
+November's bill: Hosting downloads 25 GB against a 10 GB free tier, and about 420k Firestore reads a
+weekday against 50k free. **Why a new epic:** cost work across the website, the Portal and the API that
+fits no feature epic. Branch `perf/lt-cost-431-435`. Design: `architecture.md`, "Hosting and Firestore cost".
+- **#435 blog:** one chunk per post, generated at build time from `blogContent.js` (the firm's editing
+  is unchanged). The BlogPost chunk went from 1.24 MB to 17 KB; the largest post is 34 KB.
+- **#433 images:** 18 images recompressed and resized to their displayed size (q100 originals), e.g.
+  Blog-1 1.4 MB → 39 KB, bg-banner 1.0 MB → 73 KB; `pvtltd-types.png` → WebP (1.07 MB → 46 KB);
+  `loading="lazy"` below the fold; public images cached 7 days on Hosting (were `no-store`). No
+  website asset over 300 KB except the video.
+- **#432 Portal:** every page is a lazy chunk; vendor libraries in their own chunks (rolldown
+  `codeSplitting` groups). First load 576 KB → 278 KB (brotli), app entry 17 KB; a code-only build
+  leaves every vendor hash unchanged. A tab open across a deploy reloads once instead of erroring.
+- **#431 reads:** the matter page polls `GET /api/tasks/:id/version` (about 5 reads) every 30 s and
+  reloads only the part that changed; full reloads every 5 min as a safety net. The bell polls an
+  unread count (1 read) every 2 min; the list reads the newest 50, only when opened. Pickers use
+  `GET /api/portal/users/staff` (60 s server cache). User names cached 60 s. Other timers lengthened
+  (My Tasks 60 s, dashboards / board / website orders / Master Sheet / Revenue 120 s, Matters list
+  and Practice cockpit 180 s); reference data 5–10 min.
+- Risks / open items: the release deploys the API before the two new notification indexes finish
+  building; until then the API falls back to the old unbounded reads (tested), so nothing breaks. Not done from #431:
+  `?since=` on history and notifications (the version check and the on-open list make it marginal),
+  the client search in Create Matter (still loads all users, now cached 5 min), `activeStep` on the
+  matter for My Tasks (needs a production backfill with the owner's OK), per-request read logging.
+  Staff now see another person's change within 30 s instead of 10 s. User-visible: no new screen.
+
 ### Weekly maintenance fixes (2026-12-06, no issue — maintenance run) 🔄 In review
 
 Found by the weekly maintenance check of 2026-12-06 (SRE-style: SLOs, logs, IAM, drift,

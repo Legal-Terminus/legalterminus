@@ -725,7 +725,11 @@ currentStepNumber,
 machineSnapshot: { value, context }   // XState persisted snapshot
 // approval tracking:
 pendingApprovalFrom?: (uid of approver),
-rejectionReason?: string
+rejectionReason?: string,
+// #431: change stamps, set after any successful write to the matter's documents or chat
+// (middleware/matterChange.middleware.js); read by GET /api/tasks/:taskId/version
+docsChangedAt?: ISO string,
+messagesChangedAt?: ISO string
 ```
 
 ### `tasks/{taskId}/refunds/{refundId}` and `paymentOrders/{orderId}/refunds/{refundId}` — refund log (#240)

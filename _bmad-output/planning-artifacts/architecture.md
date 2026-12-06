@@ -3667,3 +3667,49 @@ marked `carryForward` from the client's latest earlier row (`sourceClientUid`) b
 and fills the columns set under "Filled from the matter" (`sheets[key].filledFrom = { column: { kind:
 step_done | step_filing_date, step } }`, saved with the columns, Zod + `cleanFilledFrom`) — last change
 wins, as for every derived cell.
+
+## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
+
+**Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday
+(50k free) on a small data set (129 users, 92 matters). The cost was how often things were re-sent
+and re-read, not how much data there is.
+
+**Website (#433, #435).**
+- Blog text stays in `Frontend/src/data/blogContent.js` (the firm's publishing flow and the content
+  guard are unchanged). The Vite plugin `Frontend/scripts/vite-blog-posts.mjs` serves it as virtual
+  modules: `virtual:blog-posts` maps each slug to `() => import('virtual:blog-post/<slug>')`, so each
+  post is its own content-hashed chunk. `BlogPost.jsx` never imports `blogContent.js`.
+- Images are sized to their largest display size and saved as WebP at q72–85; new pictures follow
+  the 300 KB rule in `docs/website-content.md`. Hosting caches `**/*.@(webp|png|jpg|jpeg|gif|svg|avif|ico)`
+  for 7 days; the rule sits before `/assets/**` so hashed assets keep `immutable`.
+
+**Portal bundle (#432).**
+- Pages are `React.lazy` in `Portal/src/routes/lazyPages.ts`; `AppLayout` wraps the `<Outlet>` in
+  `<Suspense>`, so the shell stays while a page loads.
+- `Portal/vite.config.ts` → `build.rolldownOptions.output.codeSplitting.groups`, by priority: react
+  (with router), firebase, tanstack, lucide, capacitor, tiptap, xyflow/dagre, xlsx, jszip, then a
+  catch-all `vendor` limited to `$initial` modules. Priority matters: a group takes its captured
+  modules' dependencies, so react must be captured before tiptap or react-dom lands in the editor chunk.
+- `main.tsx` handles `vite:preloadError` (an old tab asking for a chunk a new deploy removed) by
+  reloading once; a second failure within 30 s shows the error page instead of looping.
+
+**Firestore reads (#431).**
+- *Change check:* `GET /api/tasks/:taskId/version` (`matterVersion.controller.js`, same access rule
+  as `GET /:taskId`) returns four opaque hashes — `matter` (task `updatedAt`, newest step `updatedAt`,
+  status, current step), `events` (count), `documents` (count + `docsChangedAt`), `messages` (count +
+  `messagesChangedAt`). Cost: about 5 reads (count() is 1 read per 1,000 entries).
+  `middleware/matterChange.middleware.js` stamps `docsChangedAt` / `messagesChangedAt` after any 2xx
+  non-GET under `/:taskId/documents` and `/:taskId/messages`, mounted on the paths so new routes are
+  covered. The Portal hook `useMatterChangeWatch` polls every 30 s and invalidates only the changed
+  part; the full queries keep a 5-minute safety-net interval. Chat polls every 10 s while its composer
+  has focus.
+- *Notifications:* `GET /api/notifications` reads the newest 50 (`recipientUid, createdAt desc`);
+  `GET /api/notifications/unread-count` is a count() aggregate. The bell polls the count every 2 min;
+  the list is fetched when opened and again when the count moves. Prune of read notifications older
+  than 7 days is its own bounded query (`recipientUid, read, createdAt`). Both indexes are in
+  `firestore.indexes.json`. Production deploys the API before the indexes finish building, so on
+  FAILED_PRECONDITION (`isMissingIndex`) the list and count fall back to the old unbounded read.
+- *Users:* `GET /api/portal/users/staff` (admin, manager) returns non-client users in picker fields
+  only, cached 60 s per instance and cleared after any user write in `portalUsers.controller.js`.
+  `resolveUserNames` and the history feed share a 60 s per-instance cache of name fields.
+- *Timers:* Portal polling never runs in a hidden tab (`refetchIntervalInBackground: false`).
