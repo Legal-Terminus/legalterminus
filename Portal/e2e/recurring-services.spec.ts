@@ -111,7 +111,8 @@ test('a client switched on gets one matter per quarter; the first waits for appr
   expect(next.map((o) => o.period)).toEqual([`${fy(year)}-Q2`]);
   matters.push(next[0].taskId);
   const m2 = await getMatter(next[0].taskId);
-  expect(m2.status).toBe('active');
+  // Approved automatically: live ('pending' until work starts), never waiting for approval.
+  expect(m2.status).not.toBe('pending_admin_approval');
   expect(m2.autoApprovedAt).toBeTruthy();
 });
 
@@ -121,10 +122,9 @@ test('#403: on the 5th the client is reminded once while the data has not come',
   expect((await runReminders(`${year}-10-05`)).reminded.map((r) => r.taskId)).toContain(q2);
   expect((await runReminders(`${year}-10-06`)).reminded.map((r) => r.taskId)).not.toContain(q2);
   const a = await admin();
-  const events = await (await a.get(`/api/tasks/${q2}/events`)).json() as { type: string; comment?: string }[] | { events: { type: string }[] };
+  const { data: events } = await (await a.get(`/api/tasks/${q2}/events`)).json() as { data: { type: string }[] };
   await a.dispose();
-  const list = Array.isArray(events) ? events : events.events;
-  expect(list.some((e) => e.type === 'REMINDER_SENT')).toBeTruthy();
+  expect(events.filter((e) => e.type === 'REMINDER_SENT')).toHaveLength(1);
 });
 
 test('the filing task cannot be completed without its filing date', async () => {

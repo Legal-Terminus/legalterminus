@@ -30,7 +30,8 @@ import { sweepWindowOpen } from './gstReturns.service.js';
 export const REMINDERS = 'recurringReminders';
 const LOCK_MS = 10 * 60 * 1000;
 const RECENCY_MS = 6 * 60 * 60 * 1000;
-const OPEN = ['active', 'pending_admin_approval'];
+// Open matters: not started yet ('pending' — every auto-approved one), in progress, or awaiting approval.
+const OPEN = ['pending', 'active', 'pending_admin_approval'];
 
 /** The matter's first task: the first of its tasks in the service's order that is not a payment gate. */
 export function firstTaskNumber(steps, definitionSteps) {

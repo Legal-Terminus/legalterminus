@@ -32,6 +32,8 @@ test('only while the data is pending: first task, no client document, open, not 
   assert.equal(needsReminder({ ...base, clientSent: true, task: novMatter, today: '2026-12-05' }), false);
   assert.equal(needsReminder({ ...base, task: { ...novMatter, status: 'completed' }, today: '2026-12-05' }), false);
   assert.equal(needsReminder({ ...base, task: { ...novMatter, status: 'pending_admin_approval' }, today: '2026-12-05' }), true);
+  // An auto-approved matter that nobody has started yet is 'pending' — it is reminded too.
+  assert.equal(needsReminder({ ...base, task: { ...novMatter, status: 'pending' }, today: '2026-12-05' }), true);
   assert.equal(needsReminder({ ...base, family: gstFamily(['gst-returns']), task: novMatter, today: '2026-12-05' }), false, 'no reminder day set → none');
 });
 
