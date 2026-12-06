@@ -24,7 +24,7 @@ import { resolveCommentImages, shareCommentImages } from '../services/commentIma
  * no realtime listener layer, so the browser never talks to Firestore directly.
  */
 
-const MESSAGES_SUB = 'messages';
+export const MESSAGES_SUB = 'messages';
 // #123: how a staff sender is shown to the CLIENT is CLIENT_FACING_SENDER
 // (chatMessageNotify.service.js), shared with the notification emails.
 

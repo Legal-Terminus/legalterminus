@@ -11,6 +11,7 @@ import RichText from '../common/RichText';
 import { MESSAGE_WORD_LIMIT } from '@shared/richText/limits.js';
 import { useCommentDraft } from '../../hooks/useCommentDraft';
 import { useAuthStore } from '../../store/authStore';
+import { MATTER_FULL_RELOAD_MS } from '../../hooks/useMatterChangeWatch';
 
 // #295: the composer's text area grows to this and then scrolls inside itself,
 // so the Send button below it never leaves a phone screen however long the
@@ -45,6 +46,7 @@ export default function DiscussionPanel({ taskId, isStaff }: { taskId: string; i
   // Restored on the first render (the hook reads storage synchronously), so the
   // editor opens with the draft rather than filling in a moment later.
   const [body, setBody] = useState(draft.initial);
+  const [composing, setComposing] = useState(false); // #431: faster chat poll while writing
   const [visible, setVisible] = useState(false); // staff: share with client? default OFF
   const endRef = useRef<HTMLDivElement>(null);
   // #295: the Send row. While someone types, it is kept on screen (the phone's
@@ -87,7 +89,10 @@ export default function DiscussionPanel({ taskId, isStaff }: { taskId: string; i
     queryKey: ['messages', taskId],
     queryFn: () => getMessages(taskId),
     staleTime: 5_000,
-    refetchInterval: 10_000, // near-real-time without a socket layer
+    // #431: while the person is writing, poll every 10 s (a conversation is
+    // happening). Otherwise the matter page's change check reloads the chat when
+    // a message arrives, and this slow poll is only a safety net.
+    refetchInterval: composing ? 10_000 : MATTER_FULL_RELOAD_MS,
   });
 
   const send = useMutation({
@@ -166,7 +171,8 @@ export default function DiscussionPanel({ taskId, isStaff }: { taskId: string; i
 
       {/* Composer */}
       <div ref={composerRef} data-chat-composer className="shrink-0 border-t border-hairline p-3 space-y-2"
-        onFocus={() => keepSendInView(300) /* after the keyboard has opened */}>
+        onFocus={() => { setComposing(true); keepSendInView(300); /* after the keyboard has opened */ }}
+        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setComposing(false); }}>
         {/* #122: rich text — paste tables/formatting from Word, Excel or email,
             and (follow-up) paste or upload images. */}
         <RichTextEditor

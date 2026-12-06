@@ -54,6 +54,43 @@ async function resolveProfessional(professionalUid) {
   };
 }
 
+/* ================= STAFF LIST (#431) ================= */
+// GET /api/portal/users/staff: every non-client user, in the few fields an
+// assignee or professional picker needs. The matter page and the pickers used to
+// page through ALL users (clients included) just to keep the staff, on every load
+// and window focus. The list is cached here for 60 s and cleared whenever this
+// controller writes a user, so a new or edited staff member shows at once.
+const STAFF_CACHE_TTL_MS = 60_000;
+const NON_CLIENT_ROLES = VALID_ROLES.filter((r) => r !== 'client');
+let staffCache = null; // { at, data }
+
+export function clearStaffCache() { staffCache = null; }
+
+export function toStaffRow(uid, d) {
+  return clean({
+    uid,
+    name: d.name,
+    fullName: d.fullName,
+    email: d.email ?? '',
+    role: d.role,
+    designation: d.designation,
+    createdAt: d.createdAt,
+  });
+}
+
+export const listStaff = async (_req, res) => {
+  try {
+    if (!staffCache || Date.now() - staffCache.at > STAFF_CACHE_TTL_MS) {
+      const snap = await db.collection(COLLECTION).where('role', 'in', NON_CLIENT_ROLES).get();
+      staffCache = { at: Date.now(), data: snap.docs.map((doc) => toStaffRow(doc.id, doc.data())) };
+    }
+    res.status(200).json({ data: staffCache.data });
+  } catch (error) {
+    logger.error({ err: error }, 'Error listing staff');
+    res.status(500).json({ message: 'Could not load the staff list. Please try again.' });
+  }
+};
+
 /* ================= LIST USERS ================= */
 // GET /api/portal/users?role=client|team_member|manager|admin  (role optional)
 export const listUsers = async (req, res) => {
@@ -152,6 +189,7 @@ export const getUser = async (req, res) => {
 // POST /api/portal/users  — body includes role + all profile fields
 export const createUser = async (req, res) => {
   try {
+    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const adminUid = req.user?.uid || 'admin';
     // Body shape, required fields, role enum, and formats are guaranteed by
     // createUserSchema (validate middleware). Only authorization remains here.
@@ -213,6 +251,7 @@ export const createUser = async (req, res) => {
 // PATCH /api/portal/users/:uid
 export const updateUser = async (req, res) => {
   try {
+    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const { uid } = req.params;
     const adminUid = req.user?.uid || 'admin';
 
@@ -307,6 +346,7 @@ export const updateUser = async (req, res) => {
 // with no matching work simply reports 0 moved.
 export const reassignUserWork = async (req, res) => {
   try {
+    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const { uid } = req.params;
     const { toUid } = req.body; // validated non-empty by reassignWorkSchema
 
@@ -366,6 +406,7 @@ export const reassignUserWork = async (req, res) => {
 // DELETE /api/portal/users/:uid  (admin only — enforced at route)
 export const removeUser = async (req, res) => {
   try {
+    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const { uid } = req.params;
     const user = await getUserByUid(uid);
     if (!user) return res.status(404).json({ message: 'User not found' });

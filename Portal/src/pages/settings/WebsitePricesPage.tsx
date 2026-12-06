@@ -89,8 +89,8 @@ export default function WebsitePricesPage() {
   const [open, setOpen] = useState<string | null>(null);
 
   const { data: products, isLoading, isError } = useQuery({ queryKey: PRICING_QUERY_KEY, queryFn: getPricing });
-  const { data: catalog } = useQuery({ queryKey: ['service-catalog'], queryFn: getServiceCatalog, staleTime: 60_000 });
-  const { data: workflows } = useQuery({ queryKey: ['workflow-definitions'], queryFn: getWorkflowDefinitions, staleTime: 60_000 });
+  const { data: catalog } = useQuery({ queryKey: ['service-catalog'], queryFn: getServiceCatalog, staleTime: 5 * 60_000 /* #431: reference data */ });
+  const { data: workflows } = useQuery({ queryKey: ['workflow-definitions'], queryFn: getWorkflowDefinitions, staleTime: 5 * 60_000 /* #431: reference data */ });
 
   const services = useMemo(
     () => Object.values(catalog?.services ?? {}).sort((a, b) => a.displayName.localeCompare(b.displayName)),

@@ -34,7 +34,7 @@ import { sendTemplatedEmail } from '../services/emailService.js';
  * events) and keeps a step's document review independent of step transitions.
  */
 
-const DOCS_SUB = 'documents';
+export const DOCS_SUB = 'documents';
 const ONE_YEAR_MS = 365 * 86_400_000;
 const SIGNED_URL_TTL_MS = 15 * 60 * 1000; // 15 minutes (E05-S01)
 

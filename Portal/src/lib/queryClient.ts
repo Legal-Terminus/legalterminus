@@ -13,6 +13,9 @@ export const queryClient = new QueryClient({
       // switching back to a window pulls the latest state without a manual refresh.
       // Live-updating views (task list/detail) additionally poll — see those queries.
       refetchOnWindowFocus: true,
+      // #431: a hidden tab never polls (this is React Query's default; kept explicit
+      // because Firestore reads are paid per poll).
+      refetchIntervalInBackground: false,
     },
   },
 });

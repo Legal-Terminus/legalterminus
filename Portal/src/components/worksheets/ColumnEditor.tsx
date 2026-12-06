@@ -41,7 +41,7 @@ export default function ColumnEditor({ sheet, bookColumns, onSaved, onCancel }: 
   const [newLabel, setNewLabel] = useState('');
   const [newType, setNewType] = useState<string>('text');
   const [newOptions, setNewOptions] = useState('');
-  const { data: catalog } = useQuery({ queryKey: ['service-catalog-all'], queryFn: getServiceCatalog, staleTime: 60_000 });
+  const { data: catalog } = useQuery({ queryKey: ['service-catalog-all'], queryFn: getServiceCatalog, staleTime: 5 * 60_000 /* #431: reference data */ });
   const services = useMemo(() => Object.values(catalog?.services ?? {}).sort((a, b) => a.displayName.localeCompare(b.displayName)), [catalog]);
   const addable = bookColumns.filter((c) => !rows.some((r) => r.key === c.key));
 

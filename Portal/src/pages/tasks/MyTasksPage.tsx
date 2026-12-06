@@ -21,7 +21,7 @@ export default function MyTasksPage() {
     queryKey: ['my-steps'],
     queryFn: getMySteps,
     staleTime: 5_000,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000, // #431: was 15 s
   });
   const approvals = useMemo(() => data?.approvals ?? [], [data]);
 

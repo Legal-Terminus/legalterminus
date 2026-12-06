@@ -130,13 +130,33 @@ function dedupeCcEmails(list, primaryEmail) {
   return out;
 }
 
+// #431: the matter page asks for the same few names on every poll. Each user's
+// name fields are kept for 60 s per backend instance, so re-reading a matter or
+// its history within that time costs no user reads. A rename shows within a minute.
+const USER_NAME_TTL_MS = 60_000;
+const userNameCache = new Map(); // uid -> { d: {displayName,name,fullName,email} | null, at }
+
+export function clearUserNameCache() { userNameCache.clear(); }
+
+/** The user's name fields (or null when the user does not exist), cached 60 s. Throws on a read error. */
+async function userNameFields(uid) {
+  const now = Date.now();
+  const hit = userNameCache.get(uid);
+  if (hit && now - hit.at < USER_NAME_TTL_MS) return hit.d;
+  const u = await db.collection('users').doc(uid).get();
+  const raw = u.exists ? u.data() : null;
+  const d = raw ? { displayName: raw.displayName, name: raw.name, fullName: raw.fullName, email: raw.email } : null;
+  if (userNameCache.size > 5000) userNameCache.clear(); // bound memory
+  userNameCache.set(uid, { d, at: now });
+  return d;
+}
+
 export async function resolveUserNames(uids) {
   const unique = [...new Set(uids.filter(Boolean))];
   const byUid = {};
   await Promise.all(unique.map(async (uid) => {
     try {
-      const u = await db.collection('users').doc(uid).get();
-      const d = u.exists ? u.data() : null;
+      const d = await userNameFields(uid);
       byUid[uid] = d ? (d.displayName || d.name || d.fullName || d.email || 'User') : null;
     } catch { byUid[uid] = null; }
   }));
@@ -2123,8 +2143,7 @@ export async function listTaskEvents(req, res) {
       : [...new Set(events.map((e) => e.byUid).filter(Boolean))];
     const nameByUid = {};
     await Promise.all(uids.map(async (u) => {
-      const us = await db.collection('users').doc(u).get();
-      const d = us.exists ? us.data() : null;
+      const d = await userNameFields(u); // #431: cached 60 s
       nameByUid[u] = d ? (d.name || d.fullName || d.email || 'User') : 'User';
     }));
 

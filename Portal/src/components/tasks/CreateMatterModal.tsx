@@ -53,7 +53,7 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
   const { data: users = [], isLoading: usersLoading } = useQuery({
     queryKey: ['portalUsers', 'all'],
     queryFn: getAllUsers,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: was 60 s; re-read on every modal open
   });
   // #179: a matter can be raised under a PROFESSIONAL's name as well as a
   // client's — some work is managed for the professional rather than an end

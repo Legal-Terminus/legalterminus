@@ -20,6 +20,8 @@ import { uploadCommentImage, getCommentImage } from '../controllers/commentImage
 import { commentImageUpload } from '../middleware/commentImageUpload.middleware.js';
 import { listInvoices, createInvoiceUploadUrl, confirmInvoiceUpload, downloadInvoice, deleteInvoice } from '../controllers/invoices.controller.js';
 import { invoiceUploadUrlSchema, invoiceConfirmSchema } from '../schemas/invoice.schema.js';
+import { getTaskVersion } from '../controllers/matterVersion.controller.js';
+import { stampMatterOnWrite, MATTER_CHANGE_FIELDS } from '../middleware/matterChange.middleware.js';
 
 const router = Router();
 
@@ -29,6 +31,10 @@ router.use(verifyToken);
 // LT #393: except on a matter where the professional IS the client.
 router.use(professionalAsMatterClient);
 router.use(denyReadOnlyRoles);
+// #431: a document or chat write stamps the matter, so the matter page's change
+// check (GET /:taskId/version) knows to reload that part.
+router.use('/:taskId/documents', stampMatterOnWrite(MATTER_CHANGE_FIELDS.documents));
+router.use('/:taskId/messages', stampMatterOnWrite(MATTER_CHANGE_FIELDS.messages));
 
 router.get('/',                              validate(taskListQuerySchema, 'query'), listTasks);
 // Cross-matter step worklist for staff ("My Tasks"). MUST precede '/:taskId'.
@@ -40,6 +46,8 @@ router.get('/recurring/due',                 requireRole('admin', 'manager'), li
 router.post('/:taskId/duplicate',            requireRole('admin', 'manager'), duplicateTask);
 router.get('/:taskId',                       getTask);
 router.get('/:taskId/events',                listTaskEvents);
+// #431: cheap change check for the matter page. Same access rule as GET /:taskId (checked in the handler).
+router.get('/:taskId/version',               getTaskVersion);
 // #123: per-matter discussion thread (client + internal). Clients see only
 // client-visible messages; staff opt in per message (controller-enforced).
 // #111: manual reminder emails from a step — STAFF ONLY (a client can't nudge

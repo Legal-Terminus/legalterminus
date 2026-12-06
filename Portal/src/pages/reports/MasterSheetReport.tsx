@@ -35,7 +35,7 @@ export default function MasterSheetReport() {
   const { data = [], isLoading, error } = useQuery({
     queryKey: ['report-master-sheet', filters],
     queryFn: () => getMasterSheet(filters),
-    refetchInterval: 30_000,      // #84: real-time auto-update
+    refetchInterval: 120_000,     // #84: auto-update; #431: was 30 s
     refetchOnWindowFocus: true,
   });
 

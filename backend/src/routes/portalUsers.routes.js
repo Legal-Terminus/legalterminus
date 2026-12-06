@@ -5,6 +5,7 @@ import { createUserSchema, updateUserSchema, reassignWorkSchema, clientLoginSche
 import { paginationSchema } from '../schemas/common.schema.js';
 import {
   listUsers,
+  listStaff,
   getUserCounts,
   getUser,
   createUser,
@@ -27,6 +28,8 @@ router.use(verifyToken);
 // Read + create + edit: admin and manager.
 // NOTE: /counts must be registered before /:uid so it isn't captured as a uid.
 router.get('/',        requireRole('admin', 'manager'), validate(paginationSchema, 'query'), listUsers);
+// #431: staff only, cached 60 s: for assignee and professional pickers.
+router.get('/staff',   requireRole('admin', 'manager'), listStaff);
 router.get('/counts',  requireRole('admin', 'manager'), getUserCounts);
 router.get('/:uid',    requireRole('admin', 'manager'), getUser);
 router.post('/',       requireRole('admin', 'manager'), validate(createUserSchema), createUser);

@@ -389,3 +389,13 @@ export const setGstAutoCreation = (taskId: string, on: boolean) =>
     `/api/tasks/${taskId}/gst-auto-creation`,
     { method: 'PUT', body: JSON.stringify({ on }) },
   );
+
+/** #431: opaque fingerprints of a matter's parts; a part is reloaded only when its value changes. */
+export interface TaskVersion {
+  matter: string;
+  events: string;
+  documents: string;
+  messages: string;
+}
+
+export const getTaskVersion = (taskId: string) => apiFetch<TaskVersion>(`/api/tasks/${taskId}/version`);

@@ -80,7 +80,7 @@ export default function TasksPage() {
     queryKey: ['tasks'],
     queryFn: () => getTasks(),
     staleTime: 5_000,
-    refetchInterval: 60_000,
+    refetchInterval: 180_000, // #431: was 60 s
   });
 
   // #91: structured multi-criteria filters (Status + Service), AND-combined,
