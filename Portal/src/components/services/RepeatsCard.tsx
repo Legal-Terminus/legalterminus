@@ -51,7 +51,7 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
   const dayInvalid = dayNumber != null && (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 28);
 
   const save = useMutation({
-    mutationFn: () => saveServiceRecurring(service.categoryId, service.key, frequency ? {
+    mutationFn: () => saveServiceRecurring(service.categoryId, service.key, isGst ? { frequency: null, reminderDay: dayNumber } : frequency ? {
       frequency,
       filingStep: filingStep ? Number(filingStep) : null,
       reminderDay: dayNumber,
@@ -60,23 +60,45 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['service-catalog'] });
       queryClient.invalidateQueries({ queryKey: ['recurring-services'] });
-      toast.success(frequency ? 'Saved. Clients you switch on will get a matter each period.' : 'This service no longer repeats.');
+      toast.success(isGst ? 'Saved.' : frequency ? 'Saved. Clients you switch on will get a matter each period.' : 'This service no longer repeats.');
     },
     onError: (e: Error) => toast.error(e.message || 'Could not save.'),
   });
 
   const workSteps = steps.filter((s) => s.type !== 'final');
   const summary = isGst
-    ? 'GST returns: by each client\'s GST setting'
+    ? `GST returns: by each client's GST setting${saved?.reminderDay ? `, reminder on day ${saved.reminderDay}` : ''}`
     : saved?.frequency ? `Repeats ${saved.frequency === 'client' ? 'monthly or quarterly (per client)' : saved.frequency}` : 'Does not repeat';
 
   return (
     <CollapsibleSection id="svc-repeats" title={<span className="inline-flex items-center gap-2"><Repeat className="w-4 h-4" /> Repeats</span>} hint={summary} defaultOpen={!!saved || isGst}>
       {isGst ? (
-        <p className="text-sm text-ink-soft" data-testid="repeats-gst">
-          A GST return matter is opened on the 1st after each month or quarter for every client whose GST return filing is set to
-          Monthly or Quarterly (client profile), and the client is emailed for the data.
-        </p>
+        <div className="space-y-4">
+          <p className="text-sm text-ink-soft" data-testid="repeats-gst">
+            A GST return matter is opened on the 1st after each month or quarter for every client whose GST return filing is set to
+            Monthly or Quarterly (client profile), and the client is emailed for the data.
+          </p>
+          <label className="block text-sm sm:max-w-xs">
+            <span className="font-medium text-ink-soft">Remind the client on day</span>
+            <input
+              aria-label="Remind the client on day" inputMode="numeric" value={reminderDay} disabled={!canEdit}
+              onChange={(e) => setReminderDay(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+              placeholder="No reminder" className="input-field mt-1 w-full min-h-11"
+            />
+            <span className={`mt-1 block text-xs ${dayInvalid ? 'text-red-600' : 'text-ink-faint'}`}>
+              {dayInvalid ? 'Enter a day from 1 to 28.' : 'Of the month the matter opens, if the client\'s data has still not come. Leave empty for no reminder.'}
+            </span>
+          </label>
+          <p className="text-sm">
+            <Link to="/settings/email-templates" className="font-medium text-brand-700 hover:underline">Edit the emails</Link>
+            <span className="text-ink-faint"> — the GST data request and the reminder.</span>
+          </p>
+          {canEdit && (
+            <button type="button" onClick={() => save.mutate()} disabled={save.isPending || dayInvalid} className="btn-primary inline-flex min-h-11 items-center gap-2">
+              {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
+            </button>
+          )}
+        </div>
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-ink-soft">

@@ -27,6 +27,7 @@ import contactRoutes from "./routes/contact.routes.js";
 import tasksRoutes from "./routes/tasks.routes.js";
 import { recurringSweepTrigger, runRecurringSweep } from "./controllers/tasks.controller.js";
 import { gstReturnSweepTrigger, runGstReturnSweep } from "./services/gstReturns.service.js";
+import { recurringReminderTrigger, runRecurringReminderSweep } from "./services/recurringReminders.service.js";
 import { timingSafeEqual } from "crypto";
 import { isTestEnvironment } from "./config/testEnvironment.js";
 import { verifyToken } from "./middleware/auth.middleware.js";
@@ -185,6 +186,8 @@ app.use("/api", recurringSweepTrigger);
 app.use("/api", worksheetReminderTrigger);
 // #219: GST return matters + emails, the same way (own lock, own throttle).
 app.use("/api", gstReturnSweepTrigger);
+// LT #403: reminders for recurring matters whose data has not come (own lock, hourly).
+app.use("/api", recurringReminderTrigger);
 
 /** #219: constant-time comparison for the scheduler secret. */
 const secretMatches = (given, expected) => {
@@ -217,6 +220,28 @@ app.post("/api/internal/run-gst-returns", async (req, res) => {
   } catch (err) {
     logger.error({ err }, "run-gst-returns failed:");
     res.status(500).json({ success: false, error: "Sweep failed" });
+  }
+});
+
+// LT #403: send due reminders now — Cloud Scheduler or an admin, like the GST sweep.
+app.post("/api/internal/run-recurring-reminders", async (req, res) => {
+  const bySecret = secretMatches(req.headers["x-cron-secret"], process.env.CRON_SECRET);
+  if (!bySecret && !(await isSchedulerCall(req))) {
+    await new Promise((resolve) => verifyToken(req, res, resolve));
+    if (res.headersSent) return;
+    if (req.user?.role !== "admin") {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+  }
+  try {
+    // TEST ENVIRONMENTS ONLY: run as if it were `asOf` (YYYY-MM-DD, India) for one client.
+    const testRun = isTestEnvironment() && req.body?.asOf && /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.asOf));
+    res.json(await runRecurringReminderSweep(testRun
+      ? { force: true, now: new Date(`${req.body.asOf}T06:30:00.000Z`), onlyClientUid: String(req.body.clientUid ?? '') || null }
+      : { force: true }));
+  } catch (err) {
+    logger.error({ err }, "run-recurring-reminders failed:");
+    res.status(500).json({ success: false, error: "Reminder run failed" });
   }
 });
 

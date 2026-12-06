@@ -141,9 +141,7 @@ router.put(
     try {
       const { categoryId, key } = req.params;
       const families = await recurringFamilies();
-      if (families[0].serviceKeys.includes(key)) {
-        return res.status(409).json({ error: 'GST return services repeat by the client\'s GST setting and cannot be changed here.' });
-      }
+      const isGst = families[0].serviceKeys.includes(key);
       const db = getDb();
       const ref = db.collection('serviceCategories').doc(categoryId);
       const snap = await ref.get();
@@ -152,9 +150,11 @@ router.put(
       }
       const { frequency, filingStep = null, reminderDay = null, dueKeys = [] } = req.body;
       const previous = snap.data().services[key].recurring ?? {};
-      const recurring = frequency
-        ? { ...previous, frequency, filingStep, reminderDay, dueKeys, updatedAt: new Date().toISOString(), updatedBy: req.user.uid }
-        : null;
+      const stamp = { updatedAt: new Date().toISOString(), updatedBy: req.user.uid };
+      // GST repeats by each client's GST setting: only its reminder day (LT #403) is set here.
+      const recurring = isGst
+        ? (reminderDay ? { reminderDay, ...stamp } : null)
+        : frequency ? { ...previous, frequency, filingStep, reminderDay, dueKeys, ...stamp } : null;
       await ref.update({ [`services.${key}.recurring`]: recurring });
       invalidateServiceConfigCache();
       invalidateRecurringServices();

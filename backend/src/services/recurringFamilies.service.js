@@ -51,7 +51,7 @@ export async function recurringCatalogServices(now = Date.now()) {
     const snap = await getDb().collection('serviceCategories').get();
     for (const doc of snap.docs) {
       for (const [key, svc] of Object.entries(doc.data()?.services ?? {})) {
-        if (svc?.recurring?.frequency) {
+        if (svc?.recurring && typeof svc.recurring === 'object') {
           services.push({ key, displayName: svc.displayName || key, active: svc.active !== false, categoryId: doc.id, recurring: svc.recurring });
         }
       }
@@ -78,7 +78,7 @@ export function invalidateRecurringServices() {
 const NOT_APPROVED_STATUSES = ['pending_admin_approval', 'rejected'];
 
 /** GST, as #219 / #279 / #292 / #294 / #383 / #385 / #386 defined it. `linked` = the GST sheet's linked services. */
-export function gstFamily(linked) {
+export function gstFamily(linked, settings = {}) {
   return {
     id: GST_FAMILY,
     label: 'GST Return',
@@ -86,7 +86,8 @@ export function gstFamily(linked) {
     kindLabel: 'GST return',
     serviceKeys: linked,
     frequency: 'client',
-    reminderDay: null,
+    // LT #403: set on the GST service's Repeats card (only the reminder day is).
+    reminderDay: Number.isInteger(settings.reminderDay) && settings.reminderDay >= 1 && settings.reminderDay <= 28 ? settings.reminderDay : null,
     dueKeys: [],
     filingStep: null,
     // A matter of this family: opened by the GST sweep (its period names no
@@ -105,7 +106,7 @@ export function gstFamily(linked) {
     // The quarterly service once the firm has created it, else the monthly one.
     serviceKeyFor: async (frequency) => (await import('./gstReturns.service.js')).serviceKeyFor(frequency),
     templateKey: (frequency) => GST_TEMPLATE_KEYS[frequency],
-    reminderTemplateKey: () => null,
+    reminderTemplateKey: () => 'gst_return_reminder',
     emailVars: async (client, period) => (await import('./gstReturns.service.js')).emailVars(client, period),
     // #219: the subject if the template renders none: "<Company> - GST Return - <period>".
     subjectFallback: (first) => gstSubjectFallback(first),
@@ -203,9 +204,12 @@ export function catalogFamily(svc) {
  */
 export async function recurringFamilies({ gstLinked } = {}) {
   const linked = gstLinked ?? await (await import('./gstMatterTags.service.js')).gstReturnServiceKeys();
-  const gst = gstFamily(linked);
-  const others = (await recurringCatalogServices())
-    .filter((s) => !linked.includes(s.key))
+  const catalog = await recurringCatalogServices();
+  // GST's own settings (only the reminder day) sit on its services' catalog entries.
+  const gstSettings = catalog.find((s) => linked.includes(s.key) && s.recurring?.reminderDay)?.recurring ?? {};
+  const gst = gstFamily(linked, gstSettings);
+  const others = catalog
+    .filter((s) => !linked.includes(s.key) && s.recurring?.frequency)
     .map(catalogFamily);
   return [gst, ...others];
 }
@@ -310,6 +314,7 @@ export async function recurringTemplateDefs() {
   const out = {};
   const base = defaultRecurringTemplates();
   for (const svc of await recurringCatalogServices()) {
+    if (!svc.recurring?.frequency) continue; // GST's entries carry only its reminder day
     const own = svc.recurring?.templates ?? {};
     const name = svc.displayName || svc.key;
     const extraDue = (svc.recurring?.dueKeys ?? []).map((k) => `${k}DueDate`);

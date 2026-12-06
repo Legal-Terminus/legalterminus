@@ -235,6 +235,23 @@ export const TEMPLATE_DEFS = {
       'then do inform us about the same.\n\n' +
       '— The Legal Terminus Team',
   },
+  // LT #403: the reminder when a GST return matter's data has not come by the
+  // reminder day (set on the GST service's Repeats card). Monthly and quarterly.
+  gst_return_reminder: {
+    label: 'Client — GST return (reminder)',
+    audience: 'client',
+    description: 'Sent once on the reminder day (e.g. the 5th) of the month a GST return matter opens, when the client\'s data has still not come (#403).',
+    placeholders: ['companyName', 'clientName', 'periodTitle', 'period', 'gstr1DueDate', 'gstr3bDueDate', 'portalUrl'],
+    subject: 'Reminder: {{companyName}} - GST Return - {{periodTitle}}',
+    body:
+      'Dear Sir/Madam,\n\n' +
+      'This is a gentle reminder regarding the pending data for filing GST return (GSTR 1 and GSTR 3B) for the {{period}}.\n\n' +
+      'We have not yet received the sale, purchase, bank statement and expenditure details for the {{period}}. ' +
+      'The last date of filing GSTR 1 is {{gstr1DueDate}} and GSTR 3B is {{gstr3bDueDate}}. ' +
+      'Request you to kindly share the same immediately to avoid late fees, penalties, or delay in filing.\n\n' +
+      'In case already shared, please ignore this reminder.\n\n' +
+      '— The Legal Terminus Team',
+  },
 };
 
 let _cache = null;

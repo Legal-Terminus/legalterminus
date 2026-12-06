@@ -3601,3 +3601,43 @@ query; `getTask` adds `viewerRole: 'client'`, which the matter page uses as its 
 
 **Document remarks (#384, 4 Dec).** Required: `signedUploadUrlSchema.remarks` `min(1)`; `submitDocuments`
 refuses drafts without remarks; `PATCH /:taskId/documents/:docId/remarks` (draft only; uploader or staff).
+
+
+## Recurring services: one engine for every periodic service (#398–#403, 2026-12-06)
+
+**Why.** Six tickets asked for GST's behaviour on TDS return, TDS payment, EPF, ESI and EPF & ESI, plus a
+reminder. Copying GST five times would have left six engines. Every recurring service now runs on one
+engine; GST is its first user, with no change in behaviour (owner: "all workflows should use new modules").
+
+**Families** (`recurringFamilies.service.js`). A family = one recurring service: data plus the rules that
+differ — `isMatter`, `frequencyOf`, `filingSteps`, `runId`, `matterName`, `serviceKeyFor`, `templateKey`,
+`reminderTemplateKey`, `emailVars`, `subjectFallback`, `subscriptionOf` / `setSubscription` /
+`subscribersQuery`, `autoCreationOf`, `isApprovedMatter`, notice texts. Callers never ask "is it GST?".
+- **GST** (`gstFamily`): built from the existing GST rules — the GST sheet's linked services, the client's
+  `gstReturnFrequency`, `gstReturnRuns/{client}__{period}`, the GSTR-1 / GSTR-3B title rules, the
+  `gst_return_*` templates. Only its reminder day is a setting (on its catalog entry, `recurring.reminderDay`).
+- **Any other service** (`catalogFamily`): `serviceCategories/{cat}.services[key].recurring =
+  { frequency: monthly | quarterly | client, filingStep, reminderDay, dueKeys }`, set by the service page's
+  Repeats card (`PUT /api/service-config/:cat/:key/recurring`, admin, Zod). Client opt-in:
+  `users/{uid}.recurring[key] = { frequency, setAt, active }` + `recurringServiceKeys` (queried with
+  array-contains), via `PUT /api/portal/users/:uid/recurring`. Period ids `{client}__{key}__{period}`; its
+  periods carry `filingPeriod.family = key` (GST's never do, so `isGstReturnMatter` excludes them).
+- Templates `recurring__<key>__request` / `__reminder` come from `recurringTemplateDefs()` and are merged
+  into the editable templates (`allTemplateDefs`); a service may carry its own default text.
+
+**What runs on families** (`gstReturns.service.js` sweep and `openFamilyMatter`; `recurringMatters.service.js`
+tags, first email, every email's subject, filing-date checks; `tasks.controller.js` back periods, Repeats on
+create, stop / resume, #167 exclusion, list labels; `gstFiling.controller.js` saving a filing date).
+Approval (#383) is per service, per client. The GST Return Filing sheet keeps its own sync (#279).
+
+**Reminders (#403)** (`recurringReminders.service.js`). Daily, own lock, from 09:00 IST: for each family
+with a reminder day, its open matters for the period being filed this month that are still on their first
+task (service order, payment gate skipped) with no client document get the reminder email once
+(`recurringReminders/{taskId}` created first) and a `REMINDER_SENT` event. Quarterly: 5 July for Q1.
+`POST /api/internal/run-recurring-reminders` (scheduler / admin; `asOf` on test environments).
+
+**Proof GST is unchanged** (`backend/scripts/gst-golden`). One fixed set of scenarios run through the
+code's own functions on QA (`qa-data` only): 35 synthetic (sweep, approval, back periods, stop / resume,
+Repeats, filing dates, tags, sheet) and 13 on real GST matters cloned read-only from production with every
+personal detail replaced (production checked unchanged afterwards). Run on v1.6.0-lt.32 and on the new
+code the same day, `compare.mjs` reports IDENTICAL; a one-character GST change shows as 37 differences.
