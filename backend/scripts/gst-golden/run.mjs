@@ -297,7 +297,7 @@ async function scenarios(C) {
     const p = g.payload ?? {};
     annotated.push({
       code: g.code,
-      ...Object.fromEntries(Object.entries(p).filter(([k]) => /^gst|filingPeriod|autoApproved|recurrence/.test(k))),
+      ...Object.fromEntries(Object.entries(p).filter(([k]) => /^(gst|filingPeriod|autoApproved|recurrence)/.test(k))),
       steps: (p.steps ?? []).map((s) => ({ stepNumber: s.stepNumber, gstFilingForm: s.gstFilingForm ?? null, filedOn: s.filedOn ?? null, dueDate: s.dueDate ?? null })),
     });
   }
@@ -501,7 +501,7 @@ async function prodScenarios(P) {
     const p = g.payload ?? {};
     out.p1_getTask.push({
       id, code: g.code, status: p.status, currentStepNumber: p.currentStepNumber,
-      ...Object.fromEntries(Object.entries(p).filter(([k]) => /^gst|filingPeriod|autoApproved|recurrence/.test(k))),
+      ...Object.fromEntries(Object.entries(p).filter(([k]) => /^(gst|filingPeriod|autoApproved|recurrence)/.test(k))),
       steps: (p.steps ?? []).map((s) => ({ stepNumber: s.stepNumber, title: s.title, status: s.status, gstFilingForm: s.gstFilingForm ?? null, filedOn: s.filedOn ?? null, dueDate: s.dueDate ?? null })),
     });
   }
