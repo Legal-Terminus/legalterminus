@@ -59,7 +59,9 @@ export default defineConfig(() => ({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:5001',
+        // API_PROXY_TARGET lets a second checkout run beside another app on 5001
+        // (e.g. API on 5101: API_PROXY_TARGET=http://localhost:5101 vite --port 5273).
+        target: process.env.API_PROXY_TARGET ?? 'http://localhost:5001',
         changeOrigin: true,
       },
     },
