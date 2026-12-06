@@ -15,6 +15,7 @@ import {
   type WorkflowDefinition, type PhaseAssignments, type StepSettingPatch,
 } from '../../api/workflowDefinitions';
 import { getAllUsers, displayName, type PortalUser } from '../../api/users';
+import RepeatsCard from '../../components/services/RepeatsCard';
 import { compileDefinition } from '@shared/workflows/compileDefinition.js';
 
 /**
@@ -199,6 +200,13 @@ export default function ServiceDetailPage() {
       </CollapsibleSection>
 
       <div className="mt-4" />
+
+      {/* LT #398–#403: whether the service opens one matter per period. */}
+      {service && (role === 'admin' || role === 'manager') && (
+        <div className="mb-4">
+          <RepeatsCard key={JSON.stringify(service.recurring ?? null)} service={service} steps={definition?.steps ?? []} />
+        </div>
+      )}
 
       {/* Phase default assignees (E11-S02) — one default person per phase; new
           matters route that phase's steps to them unless a step overrides below. */}

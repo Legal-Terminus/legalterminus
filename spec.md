@@ -519,6 +519,20 @@ A GST return matter says which return it is for, and when each return was filed,
 
 ---
 
+
+### User Story 21 — Any service can repeat per period (Priority: P1) — #398–#403
+
+GST Return Filing is no longer the only service that repeats: TDS returns, TDS payment, PF / ESI and any other periodic compliance service work the same way, set up once on the service, without new code. GST is one of these services and behaves exactly as before.
+
+**Acceptance Scenarios**:
+
+1. **Given** an admin opens a service and its **Repeats** card, **When** they choose Monthly, Quarterly or "Monthly or quarterly (chosen per client)", optionally the task that records the filing date, the due date quoted in the email (from the statutory calendar) and the day to remind the client, and save, **Then** the service repeats. Its two client emails — the data request and the reminder — appear under Settings → Email templates, with editable default text. A GST return service shows that GST repeats by each client's GST setting; only its reminder day is set there.
+2. **Given** a client is switched on for a repeating service (client profile → Other recurring services, or Repeats when creating their matter), **Then** on the 1st after each month or quarter ends, one matter of that service is opened for the period just ended, tagged with its period, and the client is emailed for the data. Nothing back-dated is opened; a period is never opened twice.
+3. **Given** a client's first matter of a repeating service is unpaid, **Then** it waits for admin approval; once one is approved, later matters of **that service** for that client open approved. An approved GST matter does not approve a TDS matter (per service, per client — owner, 6 Dec 2026).
+4. **Given** staff create a matter of a repeating service and pick an earlier starting month or quarter, **Then** one matter is created per period up to now, as for GST (User Story 20, scenario 11).
+5. **Given** a repeating matter, **Then** it shows its period, its filing task cannot be completed without a filing date (when the service names one), and Stop / Resume auto-creation on it switches the client's schedule for that service — as for GST (User Story 20).
+6. **Given** a repeating service with a reminder day (e.g. 5), **When** that day comes in the month a matter was opened and the matter is still on its first task with no document from the client, **Then** the client gets the service's reminder email once, and the matter's history says so. A quarterly matter opens on the 1st after its quarter (Q1 on 1 July), so its reminder goes on 5 July (owner, 6 Dec 2026). This applies to GST return matters too (#403).
+
 ### Edge Cases
 
 - A client with a single email linked to multiple client profiles: login resolves to the correct profile based on the primary client lookup; admin can switch context between profiles.

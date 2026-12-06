@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
-import { putWorksheetColumns, type ColumnEdit, type FieldType, type WsColumn, type WsSheet } from '../../api/worksheets';
+import { putWorksheetColumns, type ColumnEdit, type FieldType, type FilledFrom, type WsColumn, type WsSheet } from '../../api/worksheets';
 import { getServiceCatalog } from '../../api/services';
+import { getWorkflowDefinitions, getWorkflowDefinition } from '../../api/workflowDefinitions';
 import { useToast } from '../common/toastContext';
 
 /**
@@ -44,6 +45,23 @@ export default function ColumnEditor({ sheet, bookColumns, onSaved, onCancel }: 
   const services = useMemo(() => Object.values(catalog?.services ?? {}).sort((a, b) => a.displayName.localeCompare(b.displayName)), [catalog]);
   const addable = bookColumns.filter((c) => !rows.some((r) => r.key === c.key));
 
+  // LT #398: columns filled from a task of the linked service's workflow.
+  const [filled, setFilled] = useState<Record<string, FilledFrom>>(() => sheet.filledFrom ?? {});
+  const { data: defs } = useQuery({ queryKey: ['workflow-definitions'], queryFn: getWorkflowDefinitions, staleTime: 5 * 60_000 });
+  const defId = useMemo(() => defs?.find((d) => d.serviceKeys.some((k) => linked.includes(k)))?.id, [defs, linked]);
+  const { data: def } = useQuery({ queryKey: ['workflow-definition', defId], queryFn: () => getWorkflowDefinition(defId!), enabled: !!defId, staleTime: 5 * 60_000 });
+  const tasks = (def?.steps ?? []).filter((st) => st.type !== 'final');
+  const fillable = sheet.columns.filter((c) => !['staff', 'image', 'computed', 'matter'].includes(c.type) && !['period', 'matter'].includes(c.key) && !c.secret);
+  const setFill = (key: string, value: string) => setFilled((f) => {
+    const next = { ...f };
+    if (!value) delete next[key];
+    else {
+      const [kind, step] = value.split(':');
+      next[key] = { kind: kind as FilledFrom['kind'], step: Number(step) };
+    }
+    return next;
+  });
+
   const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const move = (i: number, d: -1 | 1) => setRows((rs) => {
     const j = i + d;
@@ -76,7 +94,7 @@ export default function ColumnEditor({ sheet, bookColumns, onSaved, onCancel }: 
       label: r.label,
       hidden: !!r.hidden,
       ...(r.type === 'select' && !r.builtIn ? { options: (r.optionsText ?? '').split(',').map((s) => s.trim()).filter(Boolean) } : {}),
-    })), linked),
+    })), linked, defId ? filled : undefined),
     onSuccess: (s) => { toast.success('Columns saved.'); onSaved(s); },
     onError: (e: Error) => toast.error(e.message || 'Could not save the columns.'),
   });
@@ -158,6 +176,31 @@ export default function ColumnEditor({ sheet, bookColumns, onSaved, onCancel }: 
           ))}
         </div>
       </div>
+
+      {defId && tasks.length > 0 && (
+        <div className="space-y-2 border-t border-hairline-soft pt-4" data-testid="filled-from">
+          <p className="text-sm font-semibold text-ink">Filled from the matter</p>
+          <p className="text-xs text-ink-muted">
+            A column can be filled from a task of {def?.name ?? 'the linked service'}: Yes / No as the task is done, or the filing date saved on it.
+            The sheet follows the matter; a person&apos;s correction stays until the task changes.
+          </p>
+          <ul className="space-y-2">
+            {fillable.map((c) => {
+              const rule = filled[c.key];
+              return (
+                <li key={c.key} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                  <label htmlFor={`fill-${c.key}`} className="text-sm text-ink">{c.label}</label>
+                  <select id={`fill-${c.key}`} value={rule ? `${rule.kind}:${rule.step}` : ''} onChange={(e) => setFill(c.key, e.target.value)} className="input-field sm:w-80 min-h-11">
+                    <option value="">Typed by people</option>
+                    {tasks.map((st) => <option key={`d${st.stepNumber}`} value={`step_done:${st.stepNumber}`}>{st.title} — done</option>)}
+                    {c.type === 'date' && tasks.map((st) => <option key={`f${st.stepNumber}`} value={`step_filing_date:${st.stepNumber}`}>{st.title} — filing date</option>)}
+                  </select>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
         <button type="button" onClick={onCancel} className="btn-secondary min-h-11">Cancel</button>

@@ -388,7 +388,10 @@ export const FILING_DATE_FIELDS = { gstr1_date: 'GSTR-1', gstr3b_date: 'GSTR-3B'
 
 /** Is this matter a GST return matter? Opened by the GST sweep (#219), or of a service linked to the sheet (#279). */
 export function isGstReturnMatter(task, linkedServices = []) {
-  return !!task?.filingPeriod?.title || (!!task?.serviceKey && linkedServices.includes(task.serviceKey));
+  // A period that names another recurring service (`family`, LT #398–#402) is
+  // that service's; GST's periods never name one.
+  if (task?.filingPeriod?.title) return !task.filingPeriod.family;
+  return !!task?.serviceKey && linkedServices.includes(task.serviceKey);
 }
 
 /**
@@ -528,12 +531,16 @@ export function isCalendarDate(v) {
  * completed), within `filedOnBounds`. Returns { ok: true, step, form, from, to }
  * or { ok: false, status, message } (messages are shown to staff as they are).
  */
-export function checkFilingDate({ task, steps, stepNumber, date, frequency, linkedServices, manualFrom = null, now = new Date() }) {
-  if (!isGstReturnMatter(task, linkedServices)) {
+export function checkFilingDate({ task, steps, stepNumber, date, frequency, linkedServices, manualFrom = null, now = new Date(), filing = null, notFilingTask = null }) {
+  // `filing`: another recurring service's filing task(s) (LT #398–#402),
+  // [{ form, step }]; GST passes none and finds its GSTR-1 / GSTR-3B tasks.
+  if (!filing && !isGstReturnMatter(task, linkedServices)) {
     return { ok: false, status: 400, message: 'Filing dates are kept only on GST return matters.' };
   }
-  const hit = filingSteps(steps).find((x) => x.step.stepNumber === stepNumber);
-  if (!hit) return { ok: false, status: 400, message: 'Only the GSTR-1 and GSTR-3B filing tasks have a filing date.' };
+  const hit = (filing ?? filingSteps(steps)).find((x) => x.step.stepNumber === stepNumber);
+  if (!hit) {
+    return { ok: false, status: 400, message: notFilingTask ?? 'Only the GSTR-1 and GSTR-3B filing tasks have a filing date.' };
+  }
   if (!isReached(hit.step)) return { ok: false, status: 409, message: `The matter has not reached the ${hit.form} filing task yet.` };
   const from = filedOnDateOf(hit.step, { manualFrom });
   // #294 (firm, 28 Nov): a completed filing task keeps a date — it can be changed, not removed.
@@ -555,9 +562,9 @@ export function checkFilingDate({ task, steps, stepNumber, date, frequency, link
  * GSTR-3B filing task of a GST return matter and no date is saved on it; null
  * otherwise (another task, another kind of matter, or the date is there).
  */
-export function filingDateMissingFor({ task, steps, stepNumber, linkedServices }) {
-  if (!isGstReturnMatter(task, linkedServices)) return null;
-  const hit = filingSteps(steps).find((x) => x.step.stepNumber === stepNumber);
+export function filingDateMissingFor({ task, steps, stepNumber, linkedServices, filing = null }) {
+  if (!filing && !isGstReturnMatter(task, linkedServices)) return null;
+  const hit = (filing ?? filingSteps(steps)).find((x) => x.step.stepNumber === stepNumber);
   if (!hit) return null;
   return filedOnDateOf(hit.step) ? null : hit.form;
 }

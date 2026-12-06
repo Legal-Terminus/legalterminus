@@ -5,15 +5,18 @@ import { useConfirm } from '../common/confirmContext';
 import { useToast } from '../common/toastContext';
 
 /**
- * LT #386 — on a GST return matter (admin / manager): whether the client's
- * future GST return matters are created automatically, with Stop / Resume.
+ * LT #386 / #398–#402 — on a recurring matter (GST or another service; admin /
+ * manager): whether the client's future matters of that service are created
+ * automatically, with Stop / Resume.
  * The setting is the client's (one schedule per client); matters already
  * created are never touched.
  */
-export default function GstAutoCreation({ taskId, value, frequency }: {
+export default function GstAutoCreation({ taskId, value, frequency, kind = 'GST return' }: {
   taskId: string;
   value: 'monthly' | 'quarterly' | null;
   frequency: 'monthly' | 'quarterly';
+  /** LT #398–#402: the kind of matter, e.g. "GST return" or "TDS Return Filing". */
+  kind?: string;
 }) {
   const confirm = useConfirm();
   const toast = useToast();
@@ -24,7 +27,7 @@ export default function GstAutoCreation({ taskId, value, frequency }: {
       queryClient.invalidateQueries({ queryKey: ['task', taskId] });
       queryClient.invalidateQueries({ queryKey: ['task-events', taskId] });
       toast.success(r.gstAutoCreation
-        ? `Future ${r.gstAutoCreation} GST return matters will be created automatically.`
+        ? `Future ${r.gstAutoCreation} ${kind} matters will be created automatically.`
         : 'Automatic creation stopped. Existing matters are unchanged.');
     },
     onError: (e: Error) => toast.error(e.message || 'Could not change automatic creation.'),
@@ -33,7 +36,7 @@ export default function GstAutoCreation({ taskId, value, frequency }: {
   const stop = async () => {
     const ok = await confirm({
       title: 'Stop automatic creation?',
-      message: 'No more GST return matters will be created automatically for this client. Matters already created, and their records, stay as they are. You can resume it from any of the client\'s GST return matters.',
+      message: `No more ${kind} matters will be created automatically for this client. Matters already created, and their records, stay as they are. You can resume it from any of the client's ${kind} matters.`,
       confirmLabel: 'Stop auto-creation',
     });
     if (ok) change.mutate(false);

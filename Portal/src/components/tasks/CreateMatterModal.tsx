@@ -4,11 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { X, Search, Plus, AlertCircle, Loader2 } from 'lucide-react';
 import { assignServiceToClient } from '../../api/tasks';
 import { getAllUsers, displayName } from '../../api/users';
-import { getServiceCatalog } from '../../api/services';
+import { getServiceCatalog, getRecurringServices } from '../../api/services';
 import { getWorkflowDefinitions } from '../../api/workflowDefinitions';
 import { PAYMENT_MODES } from '../../lib/paymentModes';
 import { parseCcEmails, validateCcEmails } from '../../lib/ccEmails';
-import { getWorksheetModule } from '../../api/worksheets';
 import { useToast } from '../common/toastContext';
 import { indiaDate, periodOptions } from '@shared/workflows/gstReturns.js';
 
@@ -104,24 +103,25 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [catalog, defs]);
 
-  // LT #385 / #386: the services the GST Return Filing sheet links are the GST
-  // return services (the firm can change them, so they are read, not hardcoded).
-  const { data: gstModule } = useQuery({
-    queryKey: ['worksheet-module', 'gst_return'],
-    queryFn: () => getWorksheetModule('gst_return'),
+  // LT #385 / #386 / #398–#402: the services that repeat per period — GST
+  // returns (the services its sheet links) and any service set to repeat.
+  const { data: recurringServices = [] } = useQuery({
+    queryKey: ['recurring-services'],
+    queryFn: getRecurringServices,
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
-  const gstServiceKeys = useMemo(
-    () => new Set((gstModule?.sheets ?? []).flatMap((s) => s.linkedServices)),
-    [gstModule],
-  );
-  const isGstService = !!serviceKey && gstServiceKeys.has(serviceKey);
-  // Monthly or quarterly, by the server's rule: the "Repeats" picked, a
-  // quarterly service, the client's GST setting, else monthly.
-  const gstFrequency: 'monthly' | 'quarterly' = recurrence
-    || (/quarter/i.test(`${serviceKey} ${services.find((s) => s.key === serviceKey)?.displayName ?? ''}`) ? 'quarterly' : null)
-    || (selectedClient?.gstReturnFrequency === 'quarterly' ? 'quarterly' : 'monthly');
+  const recurringService = serviceKey ? recurringServices.find((r) => r.serviceKeys.includes(serviceKey)) ?? null : null;
+  const isGstService = !!recurringService;
+  const isGst = recurringService?.id === 'gst';
+  // Monthly or quarterly, by the server's rule: a service with a fixed frequency
+  // keeps it; else the "Repeats" picked, (GST) a quarterly service, the client's
+  // setting, else monthly.
+  const gstFrequency: 'monthly' | 'quarterly' = (recurringService && recurringService.frequency !== 'client' ? recurringService.frequency : null)
+    || recurrence
+    || (isGst && /quarter/i.test(`${serviceKey} ${services.find((s) => s.key === serviceKey)?.displayName ?? ''}`) ? 'quarterly' : null)
+    || ((isGst ? selectedClient?.gstReturnFrequency : selectedClient?.recurring?.[recurringService?.id ?? '']?.frequency) === 'quarterly' ? 'quarterly' : 'monthly');
+  const kindLabel = isGst ? 'GST return' : (recurringService?.label ?? '');
   const [today] = useState(() => indiaDate());
   const periodChoices = useMemo(
     () => (isGstService ? periodOptions(gstFrequency, today) as { key: string; title: string; label: string }[] : []),
@@ -155,7 +155,7 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
       // LT #385: several matters at once — say how many, and any period left out.
       if (created?.created && created.created.length) {
         const n = created.created.length;
-        toast.success(`${n} GST return matter${n === 1 ? '' : 's'} created: ${created.created[0].period} to ${created.created[n - 1].period}.`
+        toast.success(`${n} ${kindLabel} matter${n === 1 ? '' : 's'} created: ${created.created[0].period} to ${created.created[n - 1].period}.`
           + (created.skipped?.length ? ` Already existed: ${created.skipped.join(', ')}.` : ''));
         if (created.message) toast.error(created.message);
       }
@@ -380,7 +380,7 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
             )}
             {recurrence && isGstService && (
               <p className="mt-1 text-xs text-ink-faint">
-                From next {recurrence === 'quarterly' ? 'quarter' : 'month'}, this client&apos;s GST return matter is created automatically on the 1st,
+                From next {gstFrequency === 'quarterly' ? 'quarter' : 'month'}, this client&apos;s {kindLabel} matter is created automatically on the 1st,
                 and the client is emailed for the data. Stop it any time from the matter.
               </p>
             )}

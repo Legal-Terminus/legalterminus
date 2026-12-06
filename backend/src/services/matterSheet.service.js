@@ -20,6 +20,8 @@
  * correction stays until the client or matter changes, and a change there shows.
  */
 
+import { filedOnDateOf } from './gstReturnSheet.service.js';
+
 const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim()) || null;
 
 /** The client's entity type (client profile) → the label candidates a column may use, best first. */
@@ -79,11 +81,26 @@ const SOURCES = {
     ? pick(field, STATUS_LABELS[task.status])
     : STATUS_TEXT[task.status] ?? str(task.status)),
   matter: ({ task }) => task.id ?? null,
+  // LT #398: a recurring matter's period ("Q2 2026-27"), in a register with one row per period.
+  period: ({ period }) => period?.title ?? null,
 };
 
+/**
+ * LT #398 — a column filled from one of the matter's tasks (the sheet's
+ * "Filled from" setting): `step_done` → Yes / No as the task is completed or
+ * not; `step_filing_date` → the filing date saved on the task.
+ */
+function fromStep(rule, field, steps) {
+  const step = (steps ?? []).find((x) => x.stepNumber === rule?.step);
+  if (!step) return null;
+  if (rule.kind === 'step_filing_date') return filedOnDateOf(step);
+  if (rule.kind === 'step_done') return pick(field, [step.status === 'completed' ? 'Yes' : 'No']);
+  return null;
+}
+
 /** The columns of a register the portal fills (those it has a source for). */
-export function derivedFieldsOf(fields) {
-  return (fields ?? []).filter((f) => SOURCES[f.key] && !f.secret && f.type !== 'image' && f.type !== 'computed').map((f) => f.key);
+export function derivedFieldsOf(fields, filledFrom = {}) {
+  return (fields ?? []).filter((f) => (SOURCES[f.key] || filledFrom?.[f.key]) && !f.secret && f.type !== 'image' && f.type !== 'computed').map((f) => f.key);
 }
 
 /**
@@ -91,14 +108,31 @@ export function derivedFieldsOf(fields) {
  *   fields: the register's columns; task: the matter (with id); client: the client's user doc or null
  * → { key: value | null } for every derived column.
  */
-export function deriveMatterRow({ fields, task, client }) {
+export function deriveMatterRow({ fields, task, client, period = null, steps = [], filledFrom = {} }) {
   const clientName = str(task?.clientName) || str(client?.name) || str(client?.fullName);
   const company = str(task?.organisation) || str(client?.organisation) || str(client?.businessName);
   const out = {};
   for (const field of fields ?? []) {
-    if (!derivedFieldsOf([field]).length) continue;
-    const v = SOURCES[field.key]({ task, client, clientName, company, field });
+    if (!derivedFieldsOf([field], filledFrom).length) continue;
+    const rule = filledFrom?.[field.key];
+    const v = rule ? fromStep(rule, field, steps) : SOURCES[field.key]({ task, client, clientName, company, field, period });
     out[field.key] = v == null || v === '' ? null : v;
+  }
+  return out;
+}
+
+/**
+ * LT #398 — a new period's row starts with the client's details from its
+ * previous period's row: the columns marked `carryForward` (TAN, user id,
+ * passwords, who it is assigned to …) that the new row has no value for.
+ * Returns the values to add.
+ */
+export function carryForwardValues(fields, previous, next) {
+  const out = {};
+  for (const f of fields ?? []) {
+    if (!f.carryForward) continue;
+    const v = previous?.[f.key];
+    if (v != null && v !== '' && (next?.[f.key] == null || next[f.key] === '')) out[f.key] = v;
   }
   return out;
 }

@@ -33,10 +33,11 @@ import { renderTemplate } from './emailTemplates.service.js';
 import { publicSiteUrl, sendTemplatedEmail } from './emailService.js';
 import { getOverrides, makeStatutoryResolver } from './statutoryCalendar.service.js';
 import { createNotification } from '../controllers/notifications.controller.js';
-import { gstReturnServiceKeys } from './gstMatterTags.service.js';
-import { clientHasApprovedGstMatter } from './gstSchedule.service.js';
 import {
-  GST_CALENDAR_KEYS, GST_FREQUENCIES, GST_SERVICE_KEYS, GST_TEMPLATE_KEYS,
+  clientHasApprovedFamilyMatter, recurringFamilies, subscribedClients, subscriptionOf,
+} from './recurringFamilies.service.js';
+import {
+  GST_CALENDAR_KEYS, GST_SERVICE_KEYS,
   companyNameOf, duePeriod, indiaDate, longDate, shouldOpen,
 } from '../../../shared/workflows/gstReturns.js';
 
@@ -71,16 +72,44 @@ export async function emailVars(client, period) {
 }
 
 /**
- * Open one client's matter for one period and email them. Returns
- * { taskId, emailSent } when it opened one, { skipped } when it already exists,
- * or { error } when it could not (the claim is then released for a retry).
+ * LT #398–#402: the fill-ins for a recurring service's emails other than GST:
+ * the company, the client, the service, the period, its due date(s) from the
+ * statutory calendar (`dueDate` = the first; each key also as `<key>DueDate`),
+ * the portal link.
  */
-export async function openGstMatter(client, period) {
+export async function familyEmailVars(family, client, period) {
+  const resolve = makeStatutoryResolver(await getOverrides(getDb()));
+  const due = {};
+  for (const key of family.dueKeys ?? []) {
+    try { due[`${key}DueDate`] = longDate(resolve(key, { month: period.month })); } catch { due[`${key}DueDate`] = ''; }
+  }
+  return {
+    companyName: companyNameOf(client),
+    clientName: client.name || client.fullName || '',
+    serviceName: family.label,
+    periodTitle: period.title,
+    period: period.label,
+    dueDate: family.dueKeys?.length ? due[`${family.dueKeys[0]}DueDate`] : '',
+    ...due,
+    portalUrl: `${publicSiteUrl()}/portal/`,
+  };
+}
+
+/**
+ * Open one client's matter for one period of one recurring service (`family`,
+ * see recurringFamilies.service.js) and email them. Returns { taskId,
+ * emailSent } when it opened one, { skipped } when it already exists, or
+ * { error } when it could not (the claim is then released for a retry).
+ * GST (#219) runs exactly as it always has: same service, name, approval rule,
+ * period record, template and email.
+ */
+export async function openFamilyMatter(family, client, period) {
   const db = getDb();
-  const runRef = db.collection(RUNS).doc(`${client.uid}__${period.key}`);
+  const runRef = db.collection(RUNS).doc(family.runId(client.uid, period));
   try {
     await runRef.create({
       clientUid: client.uid, periodKey: period.key, frequency: period.frequency,
+      ...family.runFields(),
       state: 'opening', createdAt: nowIso(),
     });
   } catch (err) {
@@ -95,11 +124,12 @@ export async function openGstMatter(client, period) {
     return { error };
   };
 
-  const serviceKey = await serviceKeyFor(period.frequency);
+  const serviceKey = await family.serviceKeyFor(period.frequency);
   const company = companyNameOf(client);
-  // LT #383: approved already when this client has an approved GST return matter.
-  const autoApprove = await clientHasApprovedGstMatter(client.uid, await gstReturnServiceKeys()).catch((err) => {
-    logger.warn({ err: err?.message, clientUid: client.uid }, 'LT #383 could not check earlier GST approvals — the matter waits for approval');
+  const name = family.matterName(period);
+  // LT #383: approved already when this client has an approved matter of this service.
+  const autoApprove = await clientHasApprovedFamilyMatter(client.uid, family).catch((err) => {
+    logger.warn({ err: err?.message, clientUid: client.uid, family: family.id }, 'LT #383 could not check earlier approvals — the matter waits for approval');
     return false;
   });
   const { createTask } = await import('../controllers/tasks.controller.js');
@@ -112,18 +142,21 @@ export async function openGstMatter(client, period) {
     user: { uid: 'system:gst-returns', role: 'admin' },
     body: {
       clientUid: client.uid, serviceKey,
-      serviceName: `GST Return - ${period.title}`,
+      serviceName: name,
       ...(client.organisation ? { organisation: client.organisation } : {}),
       paymentStatus: 'not_paid',
     },
     // Read only by createTask, from the request object — never from the body.
-    gstFilingPeriod: { frequency: period.frequency, key: period.key, month: period.month, title: period.title, label: period.label },
+    gstFilingPeriod: {
+      frequency: period.frequency, key: period.key, month: period.month, title: period.title, label: period.label,
+      ...family.periodFields(),
+    },
     gstAutoApprove: autoApprove,
     suppressCreatedEmail: true,
   }, fakeRes);
   if (!created || created.code >= 400 || !created.payload?.id) {
-    logger.error({ clientUid: client.uid, period: period.key, code: created?.code, message: created?.payload?.message },
-      '#219 could not open the GST return matter');
+    logger.error({ clientUid: client.uid, period: period.key, family: family.id, code: created?.code, message: created?.payload?.message },
+      '#219 could not open the recurring matter');
     return release(created?.payload?.message || 'The matter could not be opened.');
   }
   const taskId = created.payload.id;
@@ -131,22 +164,28 @@ export async function openGstMatter(client, period) {
   let emailSent = false;
   try {
     const to = client.email || (Array.isArray(client.emailIds) ? client.emailIds[0] : null);
-    const rendered = to ? await renderTemplate(GST_TEMPLATE_KEYS[period.frequency], await emailVars(client, period)) : null;
+    const vars = await family.emailVars(client, period);
+    const rendered = to ? await renderTemplate(family.templateKey(period.frequency), vars) : null;
     if (rendered) {
       const cc = (Array.isArray(client.emailIds) ? client.emailIds : []).filter((e) => e && e !== to);
       emailSent = await sendTemplatedEmail({
         to, cc, subject: rendered.subject, body: rendered.body,
-        taskId, serviceName: `GST Return - ${period.title}`, organisation: company || undefined,
+        taskId, serviceName: name, organisation: company || undefined,
         keepSubject: true,
       });
     }
   } catch (err) {
-    logger.warn({ err: err?.message, taskId }, '#219 GST email failed (the matter is open)');
+    logger.warn({ err: err?.message, taskId }, '#219 recurring email failed (the matter is open)');
   }
 
   await runRef.update({ state: 'opened', taskId, emailSent, openedAt: nowIso() });
-  logger.info({ clientUid: client.uid, period: period.key, taskId, emailSent }, '#219 GST return matter opened');
+  logger.info({ clientUid: client.uid, period: period.key, family: family.id, taskId, emailSent }, '#219 recurring matter opened');
   return { taskId, emailSent, autoApproved: autoApprove };
+}
+
+/** GST's own entry point, kept for callers and tests. */
+export async function openGstMatter(client, period) {
+  return openFamilyMatter((await recurringFamilies())[0], client, period);
 }
 
 async function staffLeads() {
@@ -154,9 +193,27 @@ async function staffLeads() {
   return snap.docs.filter((d) => d.data().status !== 'deactivated').map((d) => d.id);
 }
 
+/** Staff notice texts (the family names its kind of matter). */
+function openedNotice(o) {
+  const who = companyNameOf(o.client) || o.client.name || 'A client';
+  return {
+    title: o.family.notices.openedTitle,
+    message: `${o.family.matterName(o.period)} for ${who} was opened automatically and ${o.autoApproved ? o.family.notices.openedApproved : 'is awaiting approval'}. `
+      + (o.emailSent ? 'The client has been emailed for the data.' : 'The client email could NOT be sent — contact them.'),
+  };
+}
+function failedNotice(f) {
+  const who = companyNameOf(f.client) || f.client.name || 'A client';
+  return {
+    title: f.family.notices.failedTitle,
+    message: `${f.family.matterName(f.period)} for ${who}: ${f.error} It will be tried again automatically.`,
+  };
+}
+
 /**
- * Open every GST matter that is due today (India). `force` skips the recency
- * check (a manual run) but never the lock.
+ * Open every recurring matter that is due today (India): GST first (#219),
+ * then each recurring service (LT #398–#402). `force` skips the recency check
+ * (a manual run) but never the lock.
  */
 export async function runGstReturnSweep({ force = false, now = new Date(), onlyClientUid = null } = {}) {
   const db = getDb();
@@ -176,50 +233,59 @@ export async function runGstReturnSweep({ force = false, now = new Date(), onlyC
   const failed = [];
   try {
     const today = indiaDate(now);
-    // Only clients who were given a frequency are read — not every user.
-    const snap = await db.collection('users').where('gstReturnFrequency', 'in', GST_FREQUENCIES).get();
-    for (const doc of snap.docs) {
-      const client = { uid: doc.id, ...doc.data() };
-      if (client.role !== 'client' || client.status === 'deactivated') continue;
-      if (onlyClientUid && client.uid !== onlyClientUid) continue;
-      const period = duePeriod(client.gstReturnFrequency, today);
-      if (!shouldOpen(period, client.gstReturnFrequencySetAt)) continue;
+    const families = await recurringFamilies();
+    for (const family of families) {
+      if (family.active === false) continue;
+      // Only clients who opted in are read — not every user.
+      let clients = [];
       try {
-        const r = await openGstMatter(client, period);
-        if (r.taskId) opened.push({ ...r, client, period });
-        else if (r.error) failed.push({ client, period, error: r.error });
+        clients = await subscribedClients(family, db);
       } catch (err) {
-        logger.error({ err, clientUid: client.uid, period: period.key }, '#219 GST sweep failed for a client');
+        logger.error({ err, family: family.id }, '#219 could not read the subscribed clients');
+        continue;
+      }
+      for (const client of clients) {
+        if (client.role !== 'client' || client.status === 'deactivated') continue;
+        if (onlyClientUid && client.uid !== onlyClientUid) continue;
+        const sub = subscriptionOf(client, family);
+        if (!sub) continue;
+        const period = duePeriod(sub.frequency, today);
+        if (!shouldOpen(period, sub.setAt)) continue;
+        try {
+          const r = await openFamilyMatter(family, client, period);
+          if (r.taskId) opened.push({ ...r, client, period, family });
+          else if (r.error) failed.push({ client, period, family, error: r.error });
+        } catch (err) {
+          logger.error({ err, clientUid: client.uid, period: period.key, family: family.id }, '#219 sweep failed for a client');
+        }
       }
     }
 
     if (opened.length || failed.length) {
       const leads = await staffLeads().catch(() => []);
       for (const o of opened) {
-        const who = companyNameOf(o.client) || o.client.name || 'A client';
+        const n = openedNotice(o);
         for (const uid of leads) {
-          await createNotification({
-            recipientUid: uid, type: 'info', title: 'GST return matter opened',
-            message: `GST Return - ${o.period.title} for ${who} was opened automatically and ${o.autoApproved ? 'is active (approved: this client\'s GST matters are already approved)' : 'is awaiting approval'}. `
-              + (o.emailSent ? 'The client has been emailed for the data.' : 'The client email could NOT be sent — contact them.'),
-            taskId: o.taskId,
-          }).catch(() => {});
+          await createNotification({ recipientUid: uid, type: 'info', title: n.title, message: n.message, taskId: o.taskId }).catch(() => {});
         }
       }
       for (const f of failed) {
-        const who = companyNameOf(f.client) || f.client.name || 'A client';
+        const n = failedNotice(f);
         for (const uid of leads) {
-          await createNotification({
-            recipientUid: uid, type: 'warning', title: 'GST return matter could not be opened',
-            message: `GST Return - ${f.period.title} for ${who}: ${f.error} It will be tried again automatically.`,
-          }).catch(() => {});
+          await createNotification({ recipientUid: uid, type: 'warning', title: n.title, message: n.message }).catch(() => {});
         }
       }
     }
   } finally {
     await lockRef.set({ lockedAtMs: null, lastRunAtMs: Date.now(), lastOpenedCount: opened.length }, { merge: true });
   }
-  return { opened: opened.map((o) => ({ taskId: o.taskId, clientUid: o.client.uid, period: o.period.key, emailSent: o.emailSent })), failed: failed.length };
+  return {
+    opened: opened.map((o) => ({
+      taskId: o.taskId, clientUid: o.client.uid, period: o.period.key, emailSent: o.emailSent,
+      ...o.family.runFields(),
+    })),
+    failed: failed.length,
+  };
 }
 
 let _lastCheckMs = 0;

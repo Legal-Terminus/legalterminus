@@ -44,17 +44,11 @@ test('#383: an approved GST matter is one that left the approval queue', () => {
 
 test('#385: a back period is claimed under the same id the GST schedule uses', () => {
   assert.equal(runId('C1', '2026-10'), 'C1__2026-10');
-  const sweep = fs.readFileSync(new URL('../services/gstReturns.service.js', import.meta.url), 'utf8');
-  assert.match(sweep, /doc\(`\$\{client\.uid\}__\$\{period\.key\}`\)/);
+  // The sweep uses the same id (family.runId): recurringFamilies.test.js.
 });
 
-test('#386: the recurring-matter sweep never copies a GST return matter (source check)', () => {
-  const src = fs.readFileSync(new URL('../controllers/tasks.controller.js', import.meta.url), 'utf8');
-  assert.equal((src.match(/&& !isGstReturnMatter\(t, gstKeys\)\)/g) ?? []).length, 2);
-  // "Repeats" on a GST matter switches the client's schedule on instead.
-  assert.match(src, /recurrenceFields\(gstRepeat \? null : \(recurrence \?\? null\), now\)/);
-  assert.match(src, /await setClientGstFrequency\(clientUid, gstRepeat, db\)/);
-});
+// #386 (the #167 sweep never copies a GST return matter; Repeats switches the
+// client's schedule on) is tested on behaviour in recurringFamilies.test.js.
 
 test('#383: auto-approval is set only on the request object, never from the body', () => {
   const src = fs.readFileSync(new URL('../controllers/tasks.controller.js', import.meta.url), 'utf8');

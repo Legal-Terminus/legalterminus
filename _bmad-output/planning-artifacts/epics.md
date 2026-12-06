@@ -8533,3 +8533,27 @@ built and withdrawn the same day (owner, after talking to the firm; PR #392 clos
   (new), additions to professional-access, matters, documents; all document upload specs updated for
   required remarks (`uploadViaPanel`).
   User-visible: yes.
+
+### Recurring services: TDS, PF / ESI and any periodic service on GST's engine (2026-12-06, #398–#403) 🔄 In progress
+
+Client tickets of 5 Dec asked for GST Return Filing's behaviour on TDS return (#398), TDS payment (#399),
+EPF (#400), ESI (#401), EPF & ESI (#402), and a data reminder on the 5th (#403). **Why a new epic:** rather
+than five more copies of GST, one recurring-services engine that any service switches on, GST included.
+Owner decisions (6 Dec): assumptions taken on the product's side; per service, per client approval;
+quarterly reminder on the 5th of the month the matter opens (Q1 → 5 July); GST moves onto the new modules
+(no GST-only path), proven unchanged by tests on QA (no parallel old / new code); production data may be
+cloned to QA, anonymised and read-only.
+- **Phase 1 — engine (done on branch):** families, the sweep, back periods, approval, stop / resume, tags,
+  filing dates, first email and subjects on one engine; Repeats card; client schedules; Create matter for
+  any recurring service. GST before / after: IDENTICAL (35 synthetic + 13 production-clone scenarios).
+- **Phase 2 — reminders (#403, done on branch):** reminder day per service (GST's on its Repeats card),
+  reminder templates, daily reminder run.
+- **Phase 3 — the new services (#398–#402, done on branch):** TDS return due dates (31 Jul / 31 Oct /
+  31 Jan / 31 May); the TDS Sheet with one row per quarter (client cells carried forward, columns "Filled
+  from the matter"). The five services already exist on the live site (built by the firm, no matters yet):
+  they need only their Repeats setting and email wording — configuration, no code. TDS return's "Filing of
+  TDS Return" is the final step there; for its filing date to be required it must be a normal task
+  followed by a final step (the firm's edit).
+- **Phase 4 — simpler service editor:** essentials first, the rest under "More options" (separate epic).
+- Risks / open items: TDS "TY" shipped as "FY"; EPF & ESI shipped as one ready service (clone for separate);
+  PR No. and statement status stay manual; GST's reminder day lives on a GST service's catalog entry.

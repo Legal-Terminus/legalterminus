@@ -27,6 +27,11 @@ export const columnsSchema = z.object({
     hidden: z.boolean().optional(),
   }).strict()).min(1).max(80),
   linkedServices: z.array(z.string().max(80)).max(30).optional(),
+  // LT #398: columns filled from the linked matters' tasks.
+  filledFrom: z.record(fieldKey, z.object({
+    kind: z.enum(['step_done', 'step_filing_date']),
+    step: z.number().int().min(1).max(500),
+  }).strict()).optional(),
 }).strict();
 
 // One batch of an Excel upload, parsed in the browser. Batches keep a request

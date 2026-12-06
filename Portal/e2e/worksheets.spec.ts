@@ -191,7 +191,8 @@ test('#280 the TDS Sheet has the firm\'s columns in the firm\'s order, starting 
   await openSheet(managerPage, 'TDS Sheet');
   const headers = (await managerPage.locator('thead th').allInnerTexts()).map((t) => t.trim()).filter((t) => t && t !== 'Actions');
   expect(headers.map((h) => h.toUpperCase())).toEqual([
-    'SL. NO.', 'COMPANY NAME', 'ASSIGNED TO', 'CHECKER', 'CLIENT', 'TAN NO', 'USER ID', 'TRACES PASSWORD', 'IT PASSWORD',
+    // LT #398: one row per quarter — Return Period after TAN NO.
+    'SL. NO.', 'COMPANY NAME', 'ASSIGNED TO', 'CHECKER', 'CLIENT', 'TAN NO', 'RETURN PERIOD', 'USER ID', 'TRACES PASSWORD', 'IT PASSWORD',
     'TDS DATA RECEIVED', 'EXCEL PREPARED', 'FINAL EXCEL MAIL TO CLIENT', 'CHALLAN PAID BY CLIENT',
     'SALARY (FORM 138) FILING DATE', 'NON-SALARY (FORM 140) FILING DATE', 'SALARY (FORM 138) PR NO',
     'NON-SALARY (FORM 140) PR NO', 'STATEMENT STATUS 26Q (FORM 140)', 'STATEMENT STATUS 24Q (FORM 138)',

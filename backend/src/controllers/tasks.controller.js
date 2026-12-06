@@ -27,10 +27,15 @@ import { isPaymentLedgerEvent } from '../../../shared/payments/ledgerEvents.js';
 
 // #148: the roles that may see a matter's payment figures.
 const PAYMENT_VIEW_ROLES = ['admin', 'manager'];
-import { annotateGstMatter, attachGstFilingPeriods, gstFirstEmailFor, gstFrequencyOf, gstReturnServiceKeys } from '../services/gstMatterTags.service.js';
-import { isGstReturnMatter, frequencyOf, filingDateMissingFor, withAuthoredOrder } from '../services/gstReturnSheet.service.js';
-import { emailVars as gstEmailVars } from '../services/gstReturns.service.js';
-import { backPeriods, claimGstRun, runId as gstRunId, GST_RUNS, setClientGstFrequency } from '../services/gstSchedule.service.js';
+import { gstReturnServiceKeys } from '../services/gstMatterTags.service.js';
+import { withAuthoredOrder } from '../services/gstReturnSheet.service.js';
+import { backPeriods, claimGstRun, GST_RUNS } from '../services/gstSchedule.service.js';
+import {
+  familyForServiceKey, familyOfTask, isRecurringTask, recurringFamilies, setSubscription,
+} from '../services/recurringFamilies.service.js';
+import {
+  annotateRecurringMatter, attachRecurringPeriods, firstEmailOf, recurringFilingDateMissing, recurringFrequencyOf,
+} from '../services/recurringMatters.service.js';
 import { periodObjectOf } from '../services/gstReturnSheet.service.js';
 import { indiaDate } from '../../../shared/workflows/gstReturns.js';
 
@@ -595,13 +600,17 @@ async function taskIdsWithStepAssignedTo(uid) {
 async function createGstBackPeriods(req, res) {
   const { gstStartPeriod, ...body } = req.body;
   const keys = await gstReturnServiceKeys();
-  if (!keys.includes(body.serviceKey)) {
-    return res.status(400).json({ message: 'A starting period can be chosen only for a GST return service.' });
+  // LT #398–#402: any recurring service; GST (#385) exactly as before.
+  const families = await recurringFamilies({ gstLinked: keys });
+  const family = await familyForServiceKey(body.serviceKey, families);
+  if (!family) {
+    return res.status(400).json({ message: 'A starting period can be chosen only for a GST return service or another service that repeats.' });
   }
   const clientSnap = await db.collection('users').doc(body.clientUid).get();
   if (!clientSnap.exists) return res.status(404).json({ message: 'Client not found' });
   const client = clientSnap.data();
-  const frequency = frequencyOf({ serviceKey: body.serviceKey, serviceName: body.serviceName, recurrence: body.recurrence ?? null }, client);
+  const freqOf = (t) => family.frequencyOf(t, client);
+  const frequency = freqOf({ serviceKey: body.serviceKey, serviceName: body.serviceName, recurrence: body.recurrence ?? null });
   const periods = backPeriods(frequency, gstStartPeriod, indiaDate());
   if (!periods) {
     return res.status(400).json({
@@ -620,16 +629,16 @@ async function createGstBackPeriods(req, res) {
   const mine = await db.collection('tasks').where('clientUid', '==', body.clientUid).get();
   for (const d of mine.docs) {
     const t = d.data();
-    if (!isGstReturnMatter(t, keys) || ['rejected', 'cancelled'].includes(t.status)) continue;
+    if (!family.isMatter(t) || ['rejected', 'cancelled'].includes(t.status)) continue;
     if (norm(t.organisation || client.organisation) !== org) continue;
-    const p = periodObjectOf(t, frequencyOf(t, client));
+    const p = periodObjectOf(t, freqOf(t));
     if (p?.key) taken.add(p.key);
   }
   // A run record counts only while its matter exists: a deleted matter's
   // period can be created again (its stale record is replaced on claim).
   const stale = new Set();
   if (ownOrg) {
-    const runs = await db.getAll(...periods.map((p) => db.collection(GST_RUNS).doc(gstRunId(body.clientUid, p.key))));
+    const runs = await db.getAll(...periods.map((p) => db.collection(GST_RUNS).doc(family.runId(body.clientUid, p))));
     const withTask = runs.map((r, i) => ({ r, p: periods[i] })).filter((x) => x.r.exists);
     const matters = withTask.length
       ? await db.getAll(...withTask.map((x) => db.collection('tasks').doc(String(x.r.data().taskId || '_none_'))))
@@ -643,7 +652,7 @@ async function createGstBackPeriods(req, res) {
   const todo = periods.filter((p) => !taken.has(p.key));
   if (!todo.length) {
     return res.status(409).json({
-      message: `${body.organisation || 'This client'} already has a GST return matter for every period from ${periods[0].title} to ${periods[periods.length - 1].title}.`,
+      message: `${body.organisation || 'This client'} already has a ${family.kindLabel} matter for every period from ${periods[0].title} to ${periods[periods.length - 1].title}.`,
       code: 'GST_PERIODS_EXIST',
     });
   }
@@ -667,7 +676,10 @@ async function createGstBackPeriods(req, res) {
         ...(body.additionalProfessionalEmails ? { additionalProfessionalEmails: body.additionalProfessionalEmails } : {}),
         paymentStatus: 'not_paid',
       },
-      gstFilingPeriod: { frequency: period.frequency, key: period.key, month: period.month, title: period.title, label: period.label },
+      gstFilingPeriod: {
+        frequency: period.frequency, key: period.key, month: period.month, title: period.title, label: period.label,
+        ...family.periodFields(),
+      },
       gstAutoApprove: !first,
     }, fakeRes);
     if (!out || out.code >= 400 || !out.payload?.id) {
@@ -679,7 +691,9 @@ async function createGstBackPeriods(req, res) {
     // those periods are recorded, so another organisation's back periods never
     // stop the client's own from opening.
     if (ownOrg) {
-      await claimGstRun(body.clientUid, period, out.payload.id, db, { replace: stale.has(period.key) }).catch((err) =>
+      await claimGstRun(body.clientUid, period, out.payload.id, db, {
+        replace: stale.has(period.key), id: family.runId(body.clientUid, period), family: family.runFields().family ?? null,
+      }).catch((err) =>
         logger.warn({ err: err?.message, period: period.key }, 'LT #385 could not record the period as opened'));
     }
     created.push({ id: out.payload.id, period: period.title, status: out.payload.status });
@@ -728,8 +742,10 @@ export async function createTask(req, res) {
     // that sweep on the request object it builds — never read from the body, so
     // no caller can stamp one.
     const filingPeriod = req.gstFilingPeriod ?? null;
-    const isGst = isGstReturnMatter({ serviceKey, filingPeriod }, await gstReturnServiceKeys());
-    const gstRepeat = isGst && (recurrence === 'monthly' || recurrence === 'quarterly') ? recurrence : null;
+    // LT #398–#402: the recurring service (GST or another) this matter is of, if any.
+    const families = await recurringFamilies();
+    const family = familyOfTask({ serviceKey, filingPeriod }, families);
+    const repeat = family && (recurrence === 'monthly' || recurrence === 'quarterly') ? recurrence : null;
 
     const compiled = await getCompiledForServiceKey(serviceKey);
     if (!compiled) {
@@ -921,7 +937,7 @@ export async function createTask(req, res) {
       // LT #383/#386: never on a GST return matter — its "Repeats" switches the
       // client's GST schedule on instead (gstRepeat, below), so the two
       // schedules can never both create the same month's matter.
-      ...recurrenceFields(gstRepeat ? null : (recurrence ?? null), now),
+      ...recurrenceFields(repeat ? null : (recurrence ?? null), now),
       professionalUid: professional.professionalUid, // #85
       professionalName: professional.professionalName, // #85 (snapshot for display/reports)
       // #181: uids drive access; emails are kept only to render the field back.
@@ -951,10 +967,10 @@ export async function createTask(req, res) {
     // only by duplicateMatterCore, never from the body). Frozen here so the tag,
     // every email subject and the sheet row keep saying the same period even after
     // the client's setting or the matter's "Repeats" changes, or its series ends.
-    if (!filingPeriod && isGst) {
-      // `recurrence` is passed although a GST matter no longer stores it: the
-      // "Repeats" picked still says which frequency the matter is.
-      task.gstFrequency = frequencyOf({ ...task, recurrence: recurrence ?? null, gstFrequency: req.gstFrequency ?? null }, c);
+    if (!filingPeriod && family) {
+      // `recurrence` is passed although a recurring matter no longer stores it:
+      // the "Repeats" picked still says which frequency the matter is.
+      task.gstFrequency = family.frequencyOf({ ...task, recurrence: recurrence ?? null, gstFrequency: req.gstFrequency ?? null }, c);
     }
 
     // Atomically create the task doc + its step subcollection.
@@ -1026,8 +1042,8 @@ export async function createTask(req, res) {
     await refreshCompletedStepCount(ref); // #189
     // LT #386: "Repeats" on a GST return matter switches the client's GST
     // schedule on (or to this frequency). Best-effort: the matter exists either way.
-    if (gstRepeat) {
-      await setClientGstFrequency(clientUid, gstRepeat, db).catch((e) =>
+    if (repeat) {
+      await setSubscription(clientUid, family, repeat, db).catch((e) =>
         logger.warn({ err: e?.message, clientUid }, 'createTask: could not switch the client GST schedule on'));
     }
 
@@ -1079,8 +1095,8 @@ export async function createTask(req, res) {
         // the GST data-request email as its FIRST email — "<Company> - GST Return -
         // <period>", subject kept exactly, still threaded — instead of "matter
         // created". One email either way; the sweep's matters never reach here.
-        const gst = await gstFirstEmailFor({ id: ref.id, ...task }, c);
-        const gstRendered = gst ? await renderTemplate(gst.templateKey, await gstEmailVars(gst.client, gst.period)) : null;
+        const gst = family ? firstEmailOf({ id: ref.id, ...task }, c, family) : null;
+        const gstRendered = gst ? await renderTemplate(gst.templateKey, await family.emailVars(gst.client, gst.period)) : null;
         const rendered = gstRendered ?? await renderTemplate('matter_created', {
           clientName, organisation: task.organisation ?? '', serviceName: task.serviceName,
           portalUrl: `${publicSiteUrl()}/portal/`,
@@ -1653,7 +1669,7 @@ export async function listTasks(req, res) {
       await backfillClientNames(rows); // #164
       await attachCurrentStepNames(rows); // #191
       await attachClientContacts(rows); // #201
-      await attachGstFilingPeriods(rows); // #292
+      await attachRecurringPeriods(rows, await recurringFamilies()); // #292
       return res.json({ data: rows, nextCursor: null });
     }
 
@@ -1677,7 +1693,7 @@ export async function listTasks(req, res) {
       if (isUrgent === 'true') rows = rows.filter((t) => t.isUrgent === true);
       rows.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
       await backfillClientNames(rows); // #164
-      await attachGstFilingPeriods(rows); // #292: the client sees the Filing Month too
+      await attachRecurringPeriods(rows, await recurringFamilies()); // #292: the client sees the Filing Month too
       // E20-S01: the client cockpit needs to know which matters await THEM.
       const projected = await annotateAwaitingClient(rows.map(projectTaskForClient));
       return res.json({ data: projected, nextCursor: null });
@@ -1705,7 +1721,7 @@ export async function listTasks(req, res) {
       if (isUrgent === 'true') rows = rows.filter((r) => r.isUrgent === true);
       rows.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
       await backfillClientNames(rows);
-      await attachGstFilingPeriods(rows); // #292
+      await attachRecurringPeriods(rows, await recurringFamilies()); // #292
       // E20-S01: same annotation for the client's own list.
       const projected = await annotateAwaitingClient(rows.map(projectTaskForClient));
       return res.json({ data: projected, nextCursor: null });
@@ -1731,7 +1747,7 @@ export async function listTasks(req, res) {
     if (role === 'client' || role === 'professional') data = data.map(projectTaskForClient);
     else await attachClientContacts(data); // #201: staff only
     await attachCurrentStepNames(data); // #191
-    await attachGstFilingPeriods(data); // #292
+    await attachRecurringPeriods(data, await recurringFamilies()); // #292
     res.json({ data, nextCursor });
   } catch (err) {
     logger.error({ err: err }, 'listTasks error:');
@@ -1979,7 +1995,7 @@ export async function getTask(req, res) {
     // #292 / #294: Filing Month on a GST return matter, "Filed on" on its GSTR-1 /
     // GSTR-3B filing tasks. Matched on the INTERNAL task names, so before the
     // client's projection (which swaps in client-facing names).
-    await annotateGstMatter(full, { definitionSteps });
+    await annotateRecurringMatter(full, await recurringFamilies(), { definitionSteps });
     // E12-S01: clients get a projection with internal ownership/assignment removed,
     // plus steps the workflow marks as not client-visible (clientVisible === false)
     // are dropped from the client's step list.
@@ -2002,8 +2018,12 @@ export async function getTask(req, res) {
     // are created automatically ('monthly' / 'quarterly') or stopped (null).
     if (full.gstFrequency) {
       try {
+        const fam = familyOfTask(full, await recurringFamilies());
         const cSnap = await db.collection('users').doc(data.clientUid).get();
-        full.gstAutoCreation = cSnap.exists ? (cSnap.data().gstReturnFrequency ?? null) : null;
+        full.gstAutoCreation = cSnap.exists && fam ? fam.autoCreationOf(cSnap.data()) : null;
+        if (fam) {
+          full.recurringService = { id: fam.id, label: fam.label, fixedFrequency: fam.frequency === 'client' ? null : fam.frequency };
+        }
       } catch { full.gstAutoCreation = null; }
     }
     // Map over full.steps, not the raw `steps`: annotateGstMatter above has
@@ -2831,11 +2851,12 @@ const FILING_DATE_GATED_EVENTS = new Set(['COMPLETE_STEP', 'BRANCH_DECISION', 'G
  * exactly as the tags and the sheet match them.
  */
 async function gstFilingDateMissing(taskRef, task, compiled, stepNumber) {
-  const linkedServices = await gstReturnServiceKeys();
-  if (!isGstReturnMatter(task, linkedServices)) return null;
+  // Any recurring matter (GST or another service, LT #398–#402).
+  const family = familyOfTask(task, await recurringFamilies());
+  if (!family) return null;
   const stepDocs = (await taskRef.collection('steps').get()).docs.map((d) => d.data());
   const steps = withAuthoredOrder(stepDocs, compiled?.definition?.steps);
-  return filingDateMissingFor({ task, steps, stepNumber, linkedServices });
+  return recurringFilingDateMissing({ task, steps, stepNumber, family });
 }
 
 export async function transitionTask(req, res) {
@@ -3597,13 +3618,14 @@ export async function listRecurringDue(req, res) {
       .where('recurrenceNextDueAt', '<=', now)
       .get();
 
-    const gstKeys = await gstReturnServiceKeys();
+    // Recurring services (GST and the others) repeat by their own schedule, never by #167 copies.
+    const families = await recurringFamilies();
     const rows = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       // An expired schedule (past its one-year end) stops appearing without
       // anyone having to clear it. LT #386: a GST return matter repeats from the
       // client's GST schedule, never from here.
-      .filter((t) => t.recurrence && (!t.recurrenceEndsAt || t.recurrenceEndsAt > now) && !isGstReturnMatter(t, gstKeys))
+      .filter((t) => t.recurrence && (!t.recurrenceEndsAt || t.recurrenceEndsAt > now) && !isRecurringTask(t, families))
       .map((t) => ({
         id: t.id,
         serviceName: t.serviceName,
@@ -3660,7 +3682,10 @@ async function duplicateMatterCore(taskId, actorUser) {
     // `recurrence` — it inherits the source's GST frequency instead (read only for a
     // GST return matter, in createTask). Without this the next quarter's copy
     // showed as a month.
-    gstFrequency: await gstFrequencyOf(src).catch(() => null),
+    gstFrequency: await (async () => {
+      const fam = familyOfTask(src, await recurringFamilies());
+      return fam ? recurringFrequencyOf(src, fam) : null;
+    })().catch(() => null),
   };
 
   let created = null;
@@ -3761,7 +3786,8 @@ export async function runRecurringSweep({ force = false, actorUid = null } = {})
   try {
     const now = new Date().toISOString();
     const snap = await db.collection('tasks').where('recurrenceNextDueAt', '<=', now).get();
-    const gstKeys = await gstReturnServiceKeys();
+    // Recurring services (GST and the others) repeat by their own schedule, never by #167 copies.
+    const families = await recurringFamilies();
     const due = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       // An expired schedule (past its one-year end) is skipped and left for
@@ -3769,7 +3795,7 @@ export async function runRecurringSweep({ force = false, actorUid = null } = {})
       // LT #386: a GST return matter is never copied here — the client's GST
       // schedule opens each period's matter (before Dec 2026 both did, so
       // every month got two).
-      .filter((t) => t.recurrence && (!t.recurrenceEndsAt || t.recurrenceEndsAt > now) && !isGstReturnMatter(t, gstKeys));
+      .filter((t) => t.recurrence && (!t.recurrenceEndsAt || t.recurrenceEndsAt > now) && !isRecurringTask(t, families));
 
     for (const task of due) {
       // The system acts with admin authority: an unpaid copy lands in the
@@ -3847,30 +3873,28 @@ export async function setGstAutoCreation(req, res) {
     const snap = await ref.get();
     if (!snap.exists) return res.status(404).json({ message: 'Matter not found' });
     const task = { id: snap.id, ...snap.data() };
-    if (!isGstReturnMatter(task, await gstReturnServiceKeys())) {
-      return res.status(400).json({ message: 'This is not a GST return matter.' });
-    }
+    // Any recurring service (LT #398–#402); GST (#386) as before.
+    const families = await recurringFamilies();
+    const family = familyOfTask(task, families);
+    if (!family) return res.status(400).json({ message: 'This matter does not repeat on a schedule.' });
     const on = req.body.on === true;
-    const frequency = on ? await gstFrequencyOf(task) : null;
-    await setClientGstFrequency(task.clientUid, frequency, db);
-    if (!on) {
+    const frequency = on ? await recurringFrequencyOf(task, family) : null;
+    await setSubscription(task.clientUid, family, frequency, db);
+    if (!on && family.clearsOldRepeats) {
       // Matters created before Dec 2026 may still carry a "Repeats" schedule of
       // their own; it is cleared too, so nothing creates the next one.
       const mine = await db.collection('tasks').where('clientUid', '==', task.clientUid).get();
-      const keys = await gstReturnServiceKeys();
       const now = new Date().toISOString();
-      await Promise.all(mine.docs.filter((d) => d.data().recurrence && isGstReturnMatter(d.data(), keys))
+      await Promise.all(mine.docs.filter((d) => d.data().recurrence && family.isMatter(d.data()))
         .map((d) => d.ref.update({ recurrence: null, recurrenceNextDueAt: null, recurrenceEndsAt: null, updatedAt: now })));
     }
     const now = new Date().toISOString();
     await ref.collection('events').add({
       type: 'GST_AUTO_CREATION', fromStep: task.currentStepNumber ?? null, toStep: task.currentStepNumber ?? null,
-      comment: on
-        ? `Automatic creation of ${frequency} GST return matters switched on for this client.`
-        : 'Automatic creation of future GST return matters stopped for this client. Existing matters are unchanged.',
+      comment: on ? family.notices.autoOn(frequency) : family.notices.autoOff,
       byUid: req.user.uid ?? null, byRole: req.user.role ?? null, at: now,
     });
-    logger.info({ taskId: task.id, clientUid: task.clientUid, on, frequency }, 'LT #386 GST auto-creation changed');
+    logger.info({ taskId: task.id, clientUid: task.clientUid, on, frequency, family: family.id }, 'LT #386 automatic creation changed');
     res.json({ gstAutoCreation: frequency });
   } catch (err) {
     logger.error({ err }, 'setGstAutoCreation error:');

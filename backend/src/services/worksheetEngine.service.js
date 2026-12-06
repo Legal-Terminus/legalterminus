@@ -12,6 +12,7 @@
  */
 import { BOOKS, SHEETS, MODULES, ADDABLE_TYPES } from '../config/worksheetDefinitions.js';
 import { stripTags, removeDelimited, isSafeKey } from '../utils/sanitize.js';
+import { duePeriod, indiaDate } from '../../../shared/workflows/gstReturns.js';
 
 const httpError = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
@@ -122,6 +123,10 @@ export function resolveSheet(sheetKey, config = {}) {
     source: book.sync ? { kind: book.sync } : null,
     // #279: Monthly / Quarterly, for the Return Period filter of the GST sheets.
     frequency: sheet.frequency ?? null,
+    // LT #398: a register with one row per period ('monthly' / 'quarterly').
+    periodDefault: book.periodDefault ?? null,
+    // LT #398: which columns the linked matters' tasks fill ({ column: { kind, step } }).
+    filledFrom: stored?.filledFrom && typeof stored.filledFrom === 'object' ? stored.filledFrom : {},
   };
 }
 
@@ -354,6 +359,19 @@ export function recordKeyFor(keyFields, values) {
  * an upload or a new record in Monthly never matches, updates or blocks a
  * Quarterly row.
  */
+/**
+ * LT #398 — in a register with one row per period (`periodDefault`), a row
+ * typed or uploaded without a Return Period is for the period being filed now
+ * ("Q2 2026-27" in November), so the firm's Excel without that column updates
+ * this period's rows. Returns `values` with `period` set (a new object), or
+ * `values` unchanged.
+ */
+export function withDefaultPeriod(sheet, values, now = new Date()) {
+  if (!sheet?.periodDefault || !values || String(values.period ?? '').trim()) return values;
+  const p = duePeriod(sheet.periodDefault, indiaDate(now));
+  return p ? { ...values, period: p.title } : values;
+}
+
 export function sheetRecordKey(sheet, values) {
   const base = recordKeyFor(sheet.recordKey, values);
   return base && sheet.exclusive ? `${sheet.key}:${base}` : base;
@@ -403,6 +421,23 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(
  *   reused by a different column.
  * Returns the next config document (pure; the caller saves it).
  */
+/** The two ways a column can be filled from a matter's task (LT #398). */
+export const FILLED_FROM_KINDS = ['step_done', 'step_filing_date'];
+
+/** Keep only valid "Filled from" settings: a known, typable column; a known kind; a whole step number. */
+function cleanFilledFrom(input, byKey) {
+  if (!input || typeof input !== 'object') return {};
+  const out = new Map();
+  for (const [key, rule] of Object.entries(input).slice(0, 40)) {
+    const fd = byKey.get(key);
+    if (!fd || fd.secret || ['image', 'computed', 'staff'].includes(fd.type) || ['period', 'matter'].includes(key)) continue;
+    if (!rule || !FILLED_FROM_KINDS.includes(rule.kind) || !Number.isInteger(rule.step) || rule.step < 1 || rule.step > 500) continue;
+    if (rule.kind === 'step_filing_date' && fd.type !== 'date') throw httpError(400, `"${fd.label}" is not a date column, so it cannot take a filing date.`);
+    out.set(key, { kind: rule.kind, step: rule.step });
+  }
+  return Object.fromEntries(out);
+}
+
 export function applyColumnEdit(sheetKey, config = {}, edit = {}) {
   const sheet = Object.hasOwn(SHEETS, sheetKey) ? SHEETS[sheetKey] : null;
   if (!sheet) throw httpError(404, 'Unknown worksheet');
@@ -459,12 +494,14 @@ export function applyColumnEdit(sheetKey, config = {}, edit = {}) {
   const linked = Array.isArray(edit.linkedServices)
     ? [...new Set(edit.linkedServices.map((s) => String(s).trim()).filter((s) => /^[a-z0-9_-]{1,80}$/i.test(s)))].slice(0, 30)
     : current.linkedServices;
-  sheets[sheet.key] = { columns: next, linkedServices: linked };
+  // LT #398: which columns the linked matters' tasks fill — { column: { kind, step } }.
+  const filledFrom = edit.filledFrom === undefined ? (current.filledFrom ?? {}) : cleanFilledFrom(edit.filledFrom, byKey);
+  sheets[sheet.key] = { columns: next, linkedServices: linked, filledFrom };
   // #279: the sheets of an exclusive book are one register in two views
   // (Monthly / Quarterly) — "the same columns, dropdowns and functionalities",
   // so a column edit applies to every sheet of the book.
   if (BOOKS[sheet.book]?.exclusive) {
-    for (const s of Object.values(SHEETS)) if (s.book === sheet.book) sheets[s.key] = { columns: next, linkedServices: linked };
+    for (const s of Object.values(SHEETS)) if (s.book === sheet.book) sheets[s.key] = { columns: next, linkedServices: linked, filledFrom };
   }
   return { customFields, sheets, optionOverrides: Object.fromEntries(optionOverrides) };
 }
@@ -585,6 +622,7 @@ export function planImport({ sheet, fields, headers, rows, existingByKey = new M
       if (warning && warnings.length < MAX_WARNINGS) warnings.push({ row: startRow + i, column: m.header, message: warning });
     }
     if (Object.keys(values).length === 0) { emptyRows += 1; return; }
+    if (sheet.periodDefault && !values.period) Object.assign(values, withDefaultPeriod(sheet, values));
     const key = sheetRecordKey(sheet, values);
     if (key && existingByKey.has(key)) {
       const ex = existingByKey.get(key);
