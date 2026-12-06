@@ -3659,6 +3659,19 @@ code the same day, `compare.mjs` reports IDENTICAL; a one-character GST change s
 the last day of the month N months after the period's last month (`tds_return_q`: 1, March → 2), so
 31 Jul / 31 Oct / 31 Jan / 31 May. A dated override still extends one quarter.
 
+**Email fill-ins and default wording (follow-ups, 2026-12-06).** `familyEmailVars` (not GST's
+`emailVars`) adds the period as the firm writes it — `quarterName`, `periodRange`, `financialYear`,
+`monthName` — from the pure `shared/workflows/recurringPeriodVars.js`. A recurring template's default text
+is, in order: the service's own `recurring.templates`, the firm's wording shipped per service key
+(`recurringTemplateDefaults.js`: TDS return #398; EPF / ESI / EPF & ESI #400–#402), the generic text
+(`recurringTemplateDefault`). A `client`-frequency service has a request and a reminder template per
+frequency (`recurring__<key>__request_monthly` …; `family.templateKey(f)` / `reminderTemplateKey(f)`);
+each carries `legacyKey`, so a stored edit of the old single key is used until the firm edits the new one.
+
+**Per-month day exception (#399).** `day_of_month` may carry `dayFor: { 'MM': day }` (MM = the period's
+month; the day is in the following month, validated against that month's length, so it is never clamped).
+`tds_payment` = day 7, `dayFor: { '03': 30 }` (March's TDS is due 30 April).
+
 **Registers with one row per period (#398, TDS Sheet).** A book may set `periodDefault`
 ('quarterly' for TDS) and a `period` column in its record key (TDS: TAN + Return Period). A row typed or
 uploaded without a period gets the period being filed now (`withDefaultPeriod`), so the firm's Excel still

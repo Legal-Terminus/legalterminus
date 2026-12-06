@@ -39,7 +39,9 @@ export const DEFAULT_CALENDAR = {
   // (Jul–Sep) gives 13 and 24 October. The dates the firm gave on the issue.
   gstr1_qtr: { label: 'GSTR-1 (quarterly)', kind: 'day_of_month', day: 13 },
   gstr3b_qtr: { label: 'GSTR-3B (quarterly)', kind: 'day_of_month', day: 24 },
-  tds_payment: { label: 'TDS payment', kind: 'day_of_month', day: 7 },
+  // LT #399: TDS deducted in a month is paid by the 7th of the next month,
+  // except March's, which is due 30 April (`dayFor`: period month → day).
+  tds_payment: { label: 'TDS payment', kind: 'day_of_month', day: 7, dayFor: { '03': 30 } },
   pf_payment: { label: 'PF contribution', kind: 'day_of_month', day: 15 },
   esi_payment: { label: 'ESI contribution', kind: 'day_of_month', day: 15 },
   // LT #398: quarterly TDS returns (24Q / 26Q) are due on the LAST day of the
@@ -65,6 +67,23 @@ export function validateCalendarEntry(entry) {
     // clamping it would make a deadline wrong two months in twelve.
     if (!Number.isInteger(entry.day) || entry.day < 1 || entry.day > 28) {
       return 'day must be a whole number between 1 and 28 (a later day is undefined in February).';
+    }
+    // LT #399: a per-month exception (`dayFor`: the PERIOD's month 01–12 → a day
+    // of the following month). Here a day up to 31 is allowed because the target
+    // month is fixed, but only when that month has the day — so the date can
+    // never be silently clamped (March → 30 April is fine, 31 April is refused).
+    if (entry.dayFor != null) {
+      const extra = entry.dayFor;
+      if (typeof extra !== 'object' || Array.isArray(extra)) return 'dayFor maps a month (01–12) to a day.';
+      for (const [m, d] of Object.entries(extra)) {
+        if (!/^(0[1-9]|1[0-2])$/.test(m)) return 'dayFor maps a month (01–12) to a day.';
+        // Days in the month after period month m (leap years ignored: February allows 28).
+        const target = (Number(m) % 12) + 1;
+        const max = target === 2 ? 28 : [4, 6, 9, 11].includes(target) ? 30 : 31;
+        if (!Number.isInteger(d) || d < 1 || d > max) {
+          return `dayFor: the day for month ${m} must be a whole number from 1 to ${max} (the days of the following month).`;
+        }
+      }
     }
   }
   if (entry.kind === 'fixed_date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date ?? ''))) {
@@ -132,7 +151,8 @@ export function resolveStatutoryDate(key, ctx = {}) {
       // The filing month is the month AFTER the period, which is how monthly
       // returns actually work: September's GSTR-1 is due in October.
       const [, y, m] = month;
-      const due = new Date(Date.UTC(Number(y), Number(m), entry.day));
+      const day = entry.dayFor?.[m] ?? entry.day;
+      const due = new Date(Date.UTC(Number(y), Number(m), day));
       return due.toISOString().slice(0, 10);
     }
 
@@ -174,6 +194,7 @@ export function presentCalendar({ defaults = DEFAULT_CALENDAR, overrides = {}, m
       label: entry?.label ?? key,
       kind: entry?.kind ?? null,
       day: entry?.day ?? null,
+      dayFor: entry?.dayFor ?? null,
       date: entry?.date ?? null,
       offsetDays: entry?.offsetDays ?? null,
       monthsAfter: entry?.monthsAfter ?? null,
