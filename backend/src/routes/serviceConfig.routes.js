@@ -17,7 +17,9 @@ import { getDb } from '../config/firebase.js';
 import { logger } from "../config/logger.js";
 import { verifyToken, requireRole } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
-import { serviceUpdateSchema, serviceCreateSchema, serviceCategoryCreateSchema } from '../schemas/content.schema.js';
+import { serviceUpdateSchema, serviceCreateSchema, serviceCategoryCreateSchema, serviceRecurringSchema } from '../schemas/content.schema.js';
+import { invalidateRecurringServices, recurringFamilies } from '../services/recurringFamilies.service.js';
+import { invalidateEmailTemplates } from '../services/emailTemplates.service.js';
 
 const router = express.Router();
 
@@ -85,6 +87,7 @@ router.get(
             category,
             categoryId,
             active: svc.active !== false,
+            recurring: svc.recurring ?? null,
           };
         }
       });
@@ -93,6 +96,74 @@ router.get(
     } catch (err) {
       logger.error({ err }, '[serviceConfig] Failed to fetch (all):');
       res.status(500).json({ error: 'Failed to load service config.' });
+    }
+  }
+);
+
+/**
+ * GET /api/service-config/recurring  (staff-only) — LT #398–#403
+ *   The services that repeat per period, GST first: { services: [{ id, label,
+ *   serviceKeys, frequency, filingStep, reminderDay, dueKeys }] }. Create matter,
+ *   the client form and the matter page read it.
+ */
+router.get(
+  '/recurring',
+  verifyToken,
+  requireRole('admin', 'manager', 'team_member'),
+  async (req, res) => {
+    try {
+      const families = await recurringFamilies();
+      res.json({
+        services: families.filter((f) => f.active !== false).map((f) => ({
+          id: f.id, label: f.label, serviceKeys: f.serviceKeys, frequency: f.frequency,
+          filingStep: f.filingStep, reminderDay: f.reminderDay, dueKeys: f.dueKeys,
+        })),
+      });
+    } catch (err) {
+      logger.error({ err }, '[serviceConfig] Failed to list recurring services:');
+      res.status(500).json({ error: 'Failed to load the services that repeat.' });
+    }
+  }
+);
+
+/**
+ * PUT /api/service-config/:categoryId/:key/recurring  (admin) — LT #398–#403
+ *   Make a service repeat per period (or stop it: `frequency: null`). Stored on
+ *   the catalog entry as `recurring`. GST keeps its own (the GST sheet's linked
+ *   services) and cannot be changed here.
+ */
+router.put(
+  '/:categoryId/:key/recurring',
+  verifyToken,
+  requireRole('admin'),
+  validate(serviceRecurringSchema),
+  async (req, res) => {
+    try {
+      const { categoryId, key } = req.params;
+      const families = await recurringFamilies();
+      if (families[0].serviceKeys.includes(key)) {
+        return res.status(409).json({ error: 'GST return services repeat by the client\'s GST setting and cannot be changed here.' });
+      }
+      const db = getDb();
+      const ref = db.collection('serviceCategories').doc(categoryId);
+      const snap = await ref.get();
+      if (!snap.exists || !snap.data()?.services?.[key]) {
+        return res.status(404).json({ error: 'Service not found.' });
+      }
+      const { frequency, filingStep = null, reminderDay = null, dueKeys = [] } = req.body;
+      const previous = snap.data().services[key].recurring ?? {};
+      const recurring = frequency
+        ? { ...previous, frequency, filingStep, reminderDay, dueKeys, updatedAt: new Date().toISOString(), updatedBy: req.user.uid }
+        : null;
+      await ref.update({ [`services.${key}.recurring`]: recurring });
+      invalidateServiceConfigCache();
+      invalidateRecurringServices();
+      invalidateEmailTemplates();
+      logger.info({ key, frequency: frequency ?? null, actorUid: req.user.uid }, 'LT #398 service repeat setting saved');
+      res.json({ key, categoryId, recurring });
+    } catch (err) {
+      logger.error({ err }, '[serviceConfig] Failed to save the repeat setting:');
+      res.status(500).json({ error: 'Failed to save the repeat setting.' });
     }
   }
 );

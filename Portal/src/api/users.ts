@@ -39,6 +39,8 @@ export interface PortalUser {
   /** #219: how often we file this client's GST returns; '' or absent = not filed by us. */
   gstReturnFrequency?: '' | 'monthly' | 'quarterly' | null;
   gstReturnFrequencySetAt?: string | null;
+  /** LT #398–#403: the client's schedule per recurring service (other than GST). */
+  recurring?: Record<string, { frequency: 'monthly' | 'quarterly' | null; setAt: string | null; active?: boolean }>;
   panNumber?: string;
   aadhaarNumber?: string;
   state?: string;
@@ -172,3 +174,9 @@ export interface SignInLinkResult {
 
 export const sendSignInLink = (uid: string) =>
   apiFetch<SignInLinkResult>(`${BASE}/${uid}/sign-in-link`, { method: 'POST' });
+
+/** LT #398–#403: switch a client's matters of one recurring service on or off (GST included). */
+export const setClientRecurring = (uid: string, serviceKey: string, frequency: 'monthly' | 'quarterly' | null) =>
+  apiFetch<{ schedule: { frequency: string; setAt: string | null } | null; changed: boolean }>(
+    `${BASE}/${uid}/recurring`, { method: 'PUT', body: JSON.stringify({ serviceKey, frequency }) },
+  );

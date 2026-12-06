@@ -177,3 +177,19 @@ export const leadUpdateSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
   status: z.enum(["new", "contacted", "closed"]).optional(),
 }).strip();
+
+/* ── LT #398–#403: a service that repeats per period ──────────────────── */
+// PUT /api/service-config/:categoryId/:key/recurring. `frequency: null`
+// switches repeating off. Templates are edited under Settings → Email templates.
+export const serviceRecurringSchema = z.object({
+  frequency: z.enum(['monthly', 'quarterly', 'client']).nullable(),
+  filingStep: z.number().int().min(1).max(500).nullable().optional(),
+  reminderDay: z.number().int().min(1).max(28).nullable().optional(),
+  dueKeys: z.array(z.string().trim().regex(/^[a-z0-9_]{1,40}$/)).max(4).optional(),
+}).strict();
+
+// PUT /api/portal/users/:uid/recurring — a client's schedule for one service.
+export const clientRecurringSchema = z.object({
+  serviceKey: z.string().trim().min(1).max(80),
+  frequency: z.enum(['monthly', 'quarterly']).nullable(),
+}).strict();

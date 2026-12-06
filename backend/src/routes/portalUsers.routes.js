@@ -16,6 +16,8 @@ import {
   removeClientLogin,
 } from '../controllers/portalUsers.controller.js';
 import { sendUserSignInLink } from '../controllers/accountLinks.controller.js';
+import { setClientRecurring } from '../controllers/recurring.controller.js';
+import { clientRecurringSchema } from '../schemas/content.schema.js';
 
 const router = Router();
 
@@ -29,6 +31,8 @@ router.get('/counts',  requireRole('admin', 'manager'), getUserCounts);
 router.get('/:uid',    requireRole('admin', 'manager'), getUser);
 router.post('/',       requireRole('admin', 'manager'), validate(createUserSchema), createUser);
 router.patch('/:uid',  requireRole('admin', 'manager'), validate(updateUserSchema), updateUser);
+// LT #398–#403: a client's schedule for one recurring service (GST included).
+router.put('/:uid/recurring', requireRole('admin', 'manager'), validate(clientRecurringSchema), setClientRecurring);
 
 // Bulk reassign a user's work to another (E09-S04) — admin only.
 router.post('/:uid/reassign', requireRole('admin'), validate(reassignWorkSchema), reassignUserWork);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ClientRecurringServices from './ClientRecurringServices';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createUser, updateUser, getAllUsers, displayName, type PortalUser } from '../../api/users';
 import { CONTACT_DESIGNATIONS, CLIENTS_QUERY_KEY, getClientGroups } from '../../api/clients';
@@ -541,6 +542,8 @@ export default function ClientForm({ client, onClose, onSuccess }: ClientFormPro
                   Quarterly: on 1 July, 1 October, 1 January and 1 April. Starts from the next 1st.
                 </p>
               </div>
+              {/* LT #398–#402: the client's other recurring services (existing clients only). */}
+              {client?.uid && <ClientRecurringServices client={{ uid: client.uid, recurring: client.recurring }} />}
               <div>
                 <label className="input-label">PAN Number</label>
                 <div className="relative">

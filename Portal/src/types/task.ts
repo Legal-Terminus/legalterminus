@@ -122,6 +122,8 @@ export interface Task {
   /** LT #386 (staff): the client's GST schedule — future GST return matters are created
    *  automatically ('monthly' / 'quarterly'), or stopped (null). Absent on other matters. */
   gstAutoCreation?: 'monthly' | 'quarterly' | null;
+  /** LT #398–#402 (staff): the recurring service this matter is of ('gst' for GST returns). */
+  recurringService?: { id: string; label: string; fixedFrequency: 'monthly' | 'quarterly' | null } | null;
   /** LT #383: set when the GST schedule opened the matter already approved. */
   autoApprovedAt?: string | null;
   /** #294: matter detail only — the GSTR-1 / GSTR-3B filing tasks reached so far,

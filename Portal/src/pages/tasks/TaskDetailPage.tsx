@@ -457,7 +457,10 @@ export default function TaskDetailPage() {
             />
             {/* LT #386: stop / resume the client's future GST matters (admin, manager). */}
             {(role === 'admin' || role === 'manager') && task.gstAutoCreation !== undefined && task.gstFrequency && (
-              <GstAutoCreation taskId={task.id} value={task.gstAutoCreation} frequency={task.gstFrequency} />
+              <GstAutoCreation
+                taskId={task.id} value={task.gstAutoCreation} frequency={task.gstFrequency}
+                kind={!task.recurringService || task.recurringService.id === 'gst' ? 'GST return' : task.recurringService.label}
+              />
             )}
           </>
         ) : undefined}
