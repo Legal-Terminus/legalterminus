@@ -1,6 +1,6 @@
 import React from "react";
 import "./ChangetoCompanyTypes.css";
-import typesIllustration from "../../assets/pvtltd-types.png";
+import typesIllustration from "../../assets/pvtltd-types.webp";
 
 const PvtTypes = () => {
   return (
@@ -8,7 +8,7 @@ const PvtTypes = () => {
       <div className="prp-types-container">
         {/* Left graphic */}
         <div className="prp-types-illustration-wrap">
-          <img
+          <img loading="lazy" decoding="async"
             src={typesIllustration}
             alt="Types of Private Limited Company"
             className="prp-types-illustration"

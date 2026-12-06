@@ -78,7 +78,7 @@ const HowWeWorkSection = () => {
 
         {/* RIGHT IMAGE + CARD */}
         <div className="howwework-right">
-          <img src={img1} alt="Showcase" className="howwework-image" />
+          <img loading="lazy" decoding="async" src={img1} alt="Showcase" className="howwework-image" />
 
           <div className="howwework-floating-card">
             <h3>
