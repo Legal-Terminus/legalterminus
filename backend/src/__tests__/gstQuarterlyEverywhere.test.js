@@ -102,14 +102,8 @@ test('one place: both matter-email send paths take the GST subject first; the fi
   assert.match(notif, /sendNotificationEmail\(\{[^}]*taskId/);
 });
 
-test('creation freezes the frequency on a GST matter; a copy inherits its source\'s', () => {
-  const tasks = read('../controllers/tasks.controller.js');
-  // LT #386: the matter no longer stores "Repeats" (it switches the client's GST
-  // schedule on), so the picked recurrence is passed in to decide the frequency.
-  assert.match(tasks, /const isGst = isGstReturnMatter\(\{ serviceKey, filingPeriod \}, await gstReturnServiceKeys\(\)\);/);
-  assert.match(tasks, /if \(!filingPeriod && isGst\) \{[^}]*task\.gstFrequency = frequencyOf\(\{ \.\.\.task, recurrence: recurrence \?\? null, gstFrequency: req\.gstFrequency \?\? null \}, c\);/);
-  assert.match(tasks, /gstFrequency: await gstFrequencyOf\(src\)/);
-  // Never from the request body.
+// Freezing the frequency at creation is tested on behaviour in recurringFamilies.test.js.
+test('the frozen frequency is never taken from the request body', () => {
   assert.doesNotMatch(read('../schemas/task.schema.js'), /gstFrequency/);
 });
 

@@ -101,10 +101,13 @@ export const runId = (clientUid, periodKey) => `${clientUid}__${periodKey}`;
  * Record that a period's matter exists, so the GST schedule never opens it
  * again. create(): if the period is already claimed, returns false.
  */
-export async function claimGstRun(clientUid, period, taskId, db = getDb(), { replace = false } = {}) {
-  const ref = db.collection(GST_RUNS).doc(runId(clientUid, period.key));
+export async function claimGstRun(clientUid, period, taskId, db = getDb(), { replace = false, id = null, family = null } = {}) {
+  // `id` / `family`: another recurring service's period record (LT #398–#402);
+  // GST passes neither and keeps `{client}__{period}`.
+  const ref = db.collection(GST_RUNS).doc(id ?? runId(clientUid, period.key));
   const data = {
     clientUid, periodKey: period.key, frequency: period.frequency,
+    ...(family ? { family } : {}),
     state: 'opened', taskId, source: 'back_period', createdAt: new Date().toISOString(),
   };
   try {

@@ -240,6 +240,26 @@ export const TEMPLATE_DEFS = {
 let _cache = null;
 let _cacheAt = 0;
 
+/**
+ * Every template: the built-in ones above plus, for each recurring service
+ * (LT #398–#403), its data-request and reminder emails (recurringFamilies).
+ * Never throws: without the catalog, the built-in ones still work.
+ */
+export async function allTemplateDefs() {
+  let extra = {};
+  try {
+    const { recurringTemplateDefs } = await import('./recurringFamilies.service.js');
+    extra = await recurringTemplateDefs();
+  } catch { /* the built-in templates only */ }
+  return { ...TEMPLATE_DEFS, ...Object.fromEntries(Object.entries(extra).filter(([k]) => !TEMPLATE_DEFS[k])) };
+}
+
+/** Called when a recurring service changes (its templates appear or go). */
+export function invalidateEmailTemplates() {
+  _cache = null;
+  _cacheAt = 0;
+}
+
 /** Load stored overrides (merged over defaults). Cached briefly. */
 export async function getEmailTemplates() {
   const now = Date.now();
@@ -250,7 +270,7 @@ export async function getEmailTemplates() {
     if (snap.exists) stored = snap.data() || {};
   } catch { /* fall back to defaults */ }
   const merged = {};
-  for (const [key, def] of Object.entries(TEMPLATE_DEFS)) {
+  for (const [key, def] of Object.entries(await allTemplateDefs())) {
     const s = stored[key] || {};
     merged[key] = {
       subject: (typeof s.subject === 'string' && s.subject.trim()) ? s.subject : def.subject,
@@ -265,7 +285,7 @@ export async function getEmailTemplates() {
 /** Persist admin edits (only known keys + subject/body). Busts the cache. */
 export async function saveEmailTemplates(input) {
   const clean = {};
-  for (const key of Object.keys(TEMPLATE_DEFS)) {
+  for (const key of Object.keys(await allTemplateDefs())) {
     const t = input?.[key];
     if (!t) continue;
     clean[key] = {
@@ -290,9 +310,10 @@ export function fillTemplate(text, vars = {}) {
  * unknown key. Never throws.
  */
 export async function renderTemplate(key, vars = {}) {
-  if (!TEMPLATE_DEFS[key]) return null;
+  const defs = TEMPLATE_DEFS[key] ? TEMPLATE_DEFS : await allTemplateDefs();
+  if (!defs[key]) return null;
   const all = await getEmailTemplates();
-  const t = all[key] || TEMPLATE_DEFS[key];
+  const t = all[key] || defs[key];
   return { subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) };
 }
 
