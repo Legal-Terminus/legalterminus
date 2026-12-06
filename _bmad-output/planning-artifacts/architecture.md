@@ -3712,4 +3712,16 @@ and re-read, not how much data there is.
 - *Users:* `GET /api/portal/users/staff` (admin, manager) returns non-client users in picker fields
   only, cached 60 s per instance and cleared after any user write in `portalUsers.controller.js`.
   `resolveUserNames` and the history feed share a 60 s per-instance cache of name fields.
+- *Incremental reads:* `GET /api/tasks/:id/events?since=` (inclusive, event `id` returned) and
+  `GET /api/notifications?since=`; the Portal merges by id and does a full read every 5 min. Read
+  flags are set in the Portal cache on mark-read, since a `since` read never returns old items.
+- *My Tasks:* admins and managers: `collectionGroup('steps').where('status','==','active')`
+  (existing collection-group index), filtered to the basket (`inMyBasket`), then `getAll` of those
+  matters only. On a query error it falls back to the old read of every open matter. No
+  `activeStep` copy on the matter: 17 modules write steps, so a copy would drift.
+- *Create Matter picker:* `GET /api/portal/users/picker` (admin, manager): every user in picker
+  fields (`toPickerRow`), 60 s cache. Both user caches are dropped after any non-GET request
+  through `portalUsers.routes.js`.
+- *Read meter:* `middleware/readMeter.middleware.js` on `/api`; hot handlers call `noteReads(req, n)`;
+  logged at `debug` per request. The bill's truth stays the Monitoring read_count metric.
 - *Timers:* Portal polling never runs in a hidden tab (`refetchIntervalInBackground: false`).

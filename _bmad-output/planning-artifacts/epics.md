@@ -8578,12 +8578,19 @@ fits no feature epic. Branch `perf/lt-cost-431-435`. Design: `architecture.md`, 
   `GET /api/portal/users/staff` (60 s server cache). User names cached 60 s. Other timers lengthened
   (My Tasks 60 s, dashboards / board / website orders / Master Sheet / Revenue 120 s, Matters list
   and Practice cockpit 180 s); reference data 5–10 min.
+- **#431 part 2:** history and notifications read only what is new (`?since=`, merged by id;
+  a full read every 5 min). My Tasks reads every active step in one collection-group query and
+  then only the matters in the person's basket, instead of every open matter plus one step query
+  each. Create Matter's picker comes from `GET /api/portal/users/picker` (60 s server cache, picker
+  fields only). Per-request read estimates at `debug` (`readMeter`), off unless `LOG_LEVEL=debug`.
+- **Not done as written:** `activeStep` copied onto the matter. 17 modules write steps; one missed
+  write would show the wrong work in My Tasks. The collection-group query gets most of the saving
+  with no copy and no backfill. `?q=` search for clients: Firestore has no substring search, so it
+  would scan every client per keystroke; the cached picker list costs nothing per open instead.
 - Risks / open items: the release deploys the API before the two new notification indexes finish
-  building; until then the API falls back to the old unbounded reads (tested), so nothing breaks. Not done from #431:
-  `?since=` on history and notifications (the version check and the on-open list make it marginal),
-  the client search in Create Matter (still loads all users, now cached 5 min), `activeStep` on the
-  matter for My Tasks (needs a production backfill with the owner's OK), per-request read logging.
+  building; until then the API falls back to the old unbounded reads (tested), so nothing breaks.
   Staff now see another person's change within 30 s instead of 10 s. User-visible: no new screen.
+- Local testing beside Ambyflow: other ports, `Portal/e2e/README.md` ("Running beside another app").
 
 ### Weekly maintenance fixes (2026-12-06, no issue — maintenance run) 🔄 In review
 
