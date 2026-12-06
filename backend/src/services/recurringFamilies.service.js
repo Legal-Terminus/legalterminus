@@ -29,15 +29,22 @@ import {
   filingSteps as gstFilingSteps, frequencyOf as gstFrequencyRule, gstSubjectFallback, isGstReturnMatter,
 } from './gstReturnSheet.service.js';
 import { isApprovedGstMatter, setClientGstFrequency } from './gstSchedule.service.js';
+import { RECURRING_TEMPLATE_DEFAULTS } from './recurringTemplateDefaults.js';
 
 export const GST_FAMILY = 'gst';
 export const RUNS = 'gstReturnRuns';
 export const FREQUENCIES = GST_FREQUENCIES; // ['monthly', 'quarterly']
 const TTL_MS = 60 * 1000;
 
-/** The template keys of a catalog family. */
-export const requestTemplateKey = (serviceKey) => `recurring__${serviceKey}__request`;
-export const reminderTemplateKey = (serviceKey) => `recurring__${serviceKey}__reminder`;
+/**
+ * The template keys of a catalog family. A service whose frequency is chosen
+ * per client (`client`) has one of each per frequency (LT #398: "two
+ * templates", monthly and quarterly): pass the frequency. A fixed-frequency
+ * service keeps one of each (no frequency → the plain key).
+ */
+const keyFor = (serviceKey, kind, frequency) => `recurring__${serviceKey}__${kind}${FREQUENCIES.includes(frequency) ? `_${frequency}` : ''}`;
+export const requestTemplateKey = (serviceKey, frequency = null) => keyFor(serviceKey, 'request', frequency);
+export const reminderTemplateKey = (serviceKey, frequency = null) => keyFor(serviceKey, 'reminder', frequency);
 
 /* ── The catalog's recurring services ─────────────────────────────────── */
 
@@ -170,8 +177,9 @@ export function catalogFamily(svc) {
     runFields: () => ({ family: key }),
     matterName: (period) => `${name} - ${period.title}`,
     serviceKeyFor: async () => key,
-    templateKey: () => requestTemplateKey(key),
-    reminderTemplateKey: () => reminderTemplateKey(key),
+    // LT #398: per frequency when the client chooses it; one each otherwise.
+    templateKey: (f) => requestTemplateKey(key, frequency === 'client' ? (FREQUENCIES.includes(f) ? f : 'monthly') : null),
+    reminderTemplateKey: (f) => reminderTemplateKey(key, frequency === 'client' ? (FREQUENCIES.includes(f) ? f : 'monthly') : null),
     emailVars: async (client, period) => (await import('./gstReturns.service.js')).familyEmailVars(family, client, period),
     subjectFallback: (first) => (first ? `${companyNameOf(first.client)} - ${name} - ${first.period.title}` : null),
     subscriptionOf: (client) => {
@@ -279,7 +287,11 @@ export async function clientHasApprovedFamilyMatter(clientUid, family, db = getD
 
 /* ── Each recurring service's two emails ──────────────────────────────── */
 
-const PLACEHOLDERS = ['companyName', 'clientName', 'serviceName', 'periodTitle', 'period', 'dueDate', 'portalUrl'];
+// LT #398–#402: the period as the firm writes it (gstReturns.service.js, familyEmailVars).
+export const RECURRING_PLACEHOLDERS = [
+  'companyName', 'clientName', 'serviceName', 'periodTitle', 'period',
+  'quarterName', 'periodRange', 'financialYear', 'monthName', 'dueDate', 'portalUrl',
+];
 
 /** The built-in text of a recurring service's data-request and reminder emails (the firm edits them in Settings). */
 export function defaultRecurringTemplates() {
@@ -305,35 +317,55 @@ export function defaultRecurringTemplates() {
 }
 
 /**
- * The template definitions of every recurring service other than GST: two per
- * service, keyed `recurring__<serviceKey>__request` / `__reminder`. A service
- * may carry its own default text (`recurring.templates`), e.g. the firm's
- * wording for TDS; otherwise the built-in text above is the default.
+ * The default text of one of a service's emails (`kind` = 'request' |
+ * 'reminder'): the service's own `recurring.templates`, else the firm's wording
+ * shipped for its key (recurringTemplateDefaults.js), else the generic text.
+ */
+export function recurringTemplateDefault(svc, kind) {
+  const own = svc?.recurring?.templates?.[kind];
+  const shipped = RECURRING_TEMPLATE_DEFAULTS[svc?.key]?.[kind];
+  const base = defaultRecurringTemplates()[kind];
+  return {
+    subject: own?.subject || shipped?.subject || base.subject,
+    body: own?.body || shipped?.body || base.body,
+  };
+}
+
+const FREQ_LABEL = { monthly: 'Monthly', quarterly: 'Quarterly' };
+
+/**
+ * The template definitions of every recurring service other than GST, keyed
+ * `recurring__<serviceKey>__request` / `__reminder` — or, for a service whose
+ * frequency the client chooses, one of each per frequency
+ * (`__request_monthly`, `__request_quarterly`, `__reminder_monthly`,
+ * `__reminder_quarterly`; LT #398).
  */
 export async function recurringTemplateDefs() {
   const out = {};
-  const base = defaultRecurringTemplates();
   for (const svc of await recurringCatalogServices()) {
     if (!svc.recurring?.frequency) continue; // GST's entries carry only its reminder day
-    const own = svc.recurring?.templates ?? {};
     const name = svc.displayName || svc.key;
     const extraDue = (svc.recurring?.dueKeys ?? []).map((k) => `${k}DueDate`);
-    out[requestTemplateKey(svc.key)] = {
-      label: `Client — ${name} (asks for the data)`,
-      audience: 'client', service: svc.key,
-      description: `Sent when a ${name} matter is opened for a period, asking the client for that period's data.`,
-      placeholders: [...PLACEHOLDERS, ...extraDue],
-      subject: own.request?.subject || base.request.subject,
-      body: own.request?.body || base.request.body,
-    };
-    out[reminderTemplateKey(svc.key)] = {
-      label: `Client — ${name} (reminder)`,
-      audience: 'client', service: svc.key,
-      description: `Sent once on day ${svc.recurring?.reminderDay ?? '—'} when a ${name} matter is still waiting for the client's data.`,
-      placeholders: [...PLACEHOLDERS, ...extraDue],
-      subject: own.reminder?.subject || base.reminder.subject,
-      body: own.reminder?.body || base.reminder.body,
-    };
+    const placeholders = [...RECURRING_PLACEHOLDERS, ...extraDue];
+    const variants = svc.recurring.frequency === 'client' ? FREQUENCIES : [null];
+    for (const f of variants) {
+      const suffix = f ? `, ${FREQ_LABEL[f].toLowerCase()}` : '';
+      const who = f ? `${FREQ_LABEL[f].toLowerCase()} ` : '';
+      out[requestTemplateKey(svc.key, f)] = {
+        label: `Client — ${name} (asks for the data${suffix})`,
+        audience: 'client', service: svc.key, ...(f ? { frequency: f, legacyKey: requestTemplateKey(svc.key) } : {}),
+        description: `Sent when a ${name} matter is opened for a period${f ? ` to clients filing ${FREQ_LABEL[f].toLowerCase()}` : ''}, asking the client for that period's data.`,
+        placeholders,
+        ...recurringTemplateDefault(svc, 'request'),
+      };
+      out[reminderTemplateKey(svc.key, f)] = {
+        label: `Client — ${name} (reminder${suffix})`,
+        audience: 'client', service: svc.key, ...(f ? { frequency: f, legacyKey: reminderTemplateKey(svc.key) } : {}),
+        description: `Sent once on day ${svc.recurring?.reminderDay ?? '—'} when a ${who}${name} matter is still waiting for the client's data.`,
+        placeholders,
+        ...recurringTemplateDefault(svc, 'reminder'),
+      };
+    }
   }
   return out;
 }

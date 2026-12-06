@@ -40,6 +40,7 @@ import {
   GST_CALENDAR_KEYS, GST_SERVICE_KEYS,
   companyNameOf, duePeriod, indiaDate, longDate, shouldOpen,
 } from '../../../shared/workflows/gstReturns.js';
+import { recurringPeriodVars } from '../../../shared/workflows/recurringPeriodVars.js';
 
 export const RUNS = 'gstReturnRuns';
 const LOCK_MS = 10 * 60 * 1000;
@@ -75,7 +76,8 @@ export async function emailVars(client, period) {
  * LT #398–#402: the fill-ins for a recurring service's emails other than GST:
  * the company, the client, the service, the period, its due date(s) from the
  * statutory calendar (`dueDate` = the first; each key also as `<key>DueDate`),
- * the portal link.
+ * the portal link, and the period as the firm writes it (`quarterName`,
+ * `periodRange`, `financialYear`, `monthName` — recurringPeriodVars.js).
  */
 export async function familyEmailVars(family, client, period) {
   const resolve = makeStatutoryResolver(await getOverrides(getDb()));
@@ -89,6 +91,7 @@ export async function familyEmailVars(family, client, period) {
     serviceName: family.label,
     periodTitle: period.title,
     period: period.label,
+    ...recurringPeriodVars(period),
     dueDate: family.dueKeys?.length ? due[`${family.dueKeys[0]}DueDate`] : '',
     ...due,
     portalUrl: `${publicSiteUrl()}/portal/`,

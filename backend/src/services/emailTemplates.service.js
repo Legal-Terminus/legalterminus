@@ -288,7 +288,9 @@ export async function getEmailTemplates() {
   } catch { /* fall back to defaults */ }
   const merged = {};
   for (const [key, def] of Object.entries(await allTemplateDefs())) {
-    const s = stored[key] || {};
+    // LT #398: a per-frequency recurring template starts from the firm's edit of
+    // the single template it replaced (`legacyKey`), if there was one.
+    const s = stored[key] || (def.legacyKey && stored[def.legacyKey]) || {};
     merged[key] = {
       subject: (typeof s.subject === 'string' && s.subject.trim()) ? s.subject : def.subject,
       body: (typeof s.body === 'string' && s.body.trim()) ? s.body : def.body,
