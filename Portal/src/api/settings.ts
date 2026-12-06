@@ -125,10 +125,13 @@ export const getWebhookDeliveries = (id: string) =>
 export interface CalendarRow {
   key: string;
   label: string;
-  kind: 'day_of_month' | 'fixed_date' | 'anchor_offset' | null;
+  kind: 'day_of_month' | 'fixed_date' | 'anchor_offset' | 'month_end_after' | null;
   day: number | null;
   date: string | null;
   offsetDays: number | null;
+  /** LT #398: `month_end_after` — the last day of the month this many months after the period. */
+  monthsAfter?: number | null;
+  monthsAfterFor?: Record<string, number> | null;
   /** Where the answer came from, so the screen can offer a revert. */
   source: 'platform' | 'workspace' | 'period';
   resolved: string | null;
