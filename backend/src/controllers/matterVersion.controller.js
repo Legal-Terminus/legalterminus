@@ -4,6 +4,7 @@ import { logger } from '../config/logger.js';
 import { clientCanSeeMatter, professionalCanSee } from './tasks.controller.js';
 import { DOCS_SUB } from './documents.controller.js';
 import { MESSAGES_SUB } from './messages.controller.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 /**
  * #431: GET /api/tasks/:taskId/version: a cheap "has anything changed?" check for
@@ -58,6 +59,7 @@ export async function getTaskVersion(req, res) {
       countOf(taskRef.collection(MESSAGES_SUB)),
     ]);
 
+    noteReads(req, 5);
     res.json(versionFrom({ task, lastStepUpdatedAt: lastStep, eventsCount, documentsCount, messagesCount }));
   } catch (err) {
     logger.error({ err, taskId: req.params.taskId }, 'getTaskVersion error');

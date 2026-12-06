@@ -148,6 +148,8 @@ export const archiveTask = (id: string) =>
 
 /** An entry in a matter's activity thread (from the events audit subcollection). */
 export interface TaskEvent {
+  /** #431: present from the API since the `since` reads; used to merge them. */
+  id?: string;
   type: string;
   comment: string | null;
   fromStep: number | null;
@@ -158,8 +160,24 @@ export interface TaskEvent {
 }
 
 /** Activity thread for a matter — who did what, when, with comments. */
-export const getTaskEvents = async (taskId: string): Promise<TaskEvent[]> =>
-  (await apiFetch<{ data: TaskEvent[] }>(`/api/tasks/${taskId}/events`)).data;
+export const getTaskEvents = async (taskId: string, since?: string): Promise<TaskEvent[]> =>
+  (await apiFetch<{ data: TaskEvent[] }>(
+    `/api/tasks/${taskId}/events${since ? `?since=${encodeURIComponent(since)}` : ''}`,
+  )).data;
+
+/**
+ * #431: the history is append-only, so after the first load only entries from the
+ * newest one on are read (`since`, inclusive) and merged by id. Falls back to a
+ * full read when the cache has no ids or no times.
+ */
+export async function getTaskEventsIncremental(taskId: string, cached: TaskEvent[] | undefined): Promise<TaskEvent[]> {
+  const last = cached?.length ? cached[cached.length - 1] : undefined;
+  if (!cached || !last?.at || cached.some((e) => !e.id)) return getTaskEvents(taskId);
+  const fresh = await getTaskEvents(taskId, last.at);
+  const seen = new Set(cached.map((e) => e.id));
+  const added = fresh.filter((e) => e.id && !seen.has(e.id));
+  return added.length ? [...cached, ...added] : cached;
+}
 
 /** Assign (or clear, with null) a whole matter to a staff user. Routes its active step too. */
 export const assignMatter = (taskId: string, assignedTo: string | null) =>

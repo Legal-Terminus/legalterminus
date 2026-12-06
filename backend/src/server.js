@@ -53,6 +53,7 @@ import apiTokensRoutes from "./routes/apiTokens.routes.js";
 import webhooksRoutes from "./routes/webhooks.routes.js";
 import initializeFirebase from "./config/firebase.js";
 import { buildAllowedOrigins } from "./config/corsOrigins.js";
+import { readMeter } from "./middleware/readMeter.middleware.js";
 
 // Load environment variables
 dotenv.config({ path: ".env" });
@@ -132,6 +133,7 @@ const globalLimiter = rateLimit({
   message: { success: false, error: "Too many requests, please try again later." },
 });
 app.use("/api", globalLimiter);
+app.use("/api", readMeter); // #431: per-request read estimate at debug level
 
 // Strict limiter for abuse-prone / unauthenticated-entry endpoints
 // (contact form, payment initiation, auth register).

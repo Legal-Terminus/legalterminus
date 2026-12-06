@@ -8,6 +8,7 @@ import { notifyClientDocumentsSubmitted } from '../services/documentSubmitNotify
 import { resolveClientMessageRecipients } from '../services/discussionRecipients.service.js';
 import { renderTemplate } from '../services/emailTemplates.service.js';
 import { sendTemplatedEmail } from '../services/emailService.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 /**
  * Document Cycle (E-05) — signed-URL upload, review, and re-upload.
@@ -138,6 +139,7 @@ export async function listDocuments(req, res) {
     if (!task) return;
 
     const snap = await docsCol(taskId).get();
+    noteReads(req, 1 + Math.max(1, snap.size)); // #431: matter + documents
     let docs = snap.docs
       .map(serialize)
       .sort((a, b) => (b.uploadedAt ?? '').localeCompare(a.uploadedAt ?? ''));

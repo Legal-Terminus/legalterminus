@@ -9,6 +9,7 @@ import { prepareRichText, richTextToPlain } from '../services/richText.service.j
 import { extractMentionEmails, resolveStaffByEmails, listMentionableStaff } from '../services/mentions.service.js';
 import { clientCanSeeMatter } from './tasks.controller.js';
 import { resolveCommentImages, shareCommentImages } from '../services/commentImages.service.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 /**
  * #123 — per-matter DISCUSSION THREAD (client ⇄ internal team).
@@ -71,6 +72,7 @@ export async function listMessages(req, res) {
     const isClient = req.user.role === 'client';
 
     const snap = await msgsCol(taskId).orderBy('createdAt', 'asc').limit(500).get();
+    noteReads(req, 1 + Math.max(1, snap.size)); // #431: matter + messages
     let rows = snap.docs.map((d) => ({ id: d.id, ...d.data(), createdAt: toISO(d.data().createdAt) }));
 
     if (isClient) rows = rows.filter((m) => m.clientVisible === true);

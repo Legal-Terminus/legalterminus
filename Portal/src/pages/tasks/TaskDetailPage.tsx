@@ -28,7 +28,7 @@ import GstAutoCreation from '../../components/tasks/GstAutoCreation';
 import RefundHistory from '../../components/payments/RefundHistory';
 import InvoicesCard from '../../components/payments/InvoicesCard';
 import PaymentRequestsCard from '../../components/tasks/PaymentRequestsCard';
-import { getTask, advanceTask, setStepAssignees, assignMatter, getTaskEvents, approveTask, rejectTask, stopTask, restartTask, archiveTask, updatePayment, setMatterProfessional, setMatterOrganisation, setMatterCcEmails, setTaskUrgent, setStepUrgent, reopenStep, updateTask, type WorkflowEventInput, type TaskEvent } from '../../api/tasks';
+import { getTask, advanceTask, setStepAssignees, assignMatter, getTaskEvents, getTaskEventsIncremental, approveTask, rejectTask, stopTask, restartTask, archiveTask, updatePayment, setMatterProfessional, setMatterOrganisation, setMatterCcEmails, setTaskUrgent, setStepUrgent, reopenStep, updateTask, type WorkflowEventInput, type TaskEvent } from '../../api/tasks';
 import { useConfirm } from '../../components/common/confirmContext';
 import { useCommentDraft, draftSavedLabel } from '../../hooks/useCommentDraft';
 import { useRail, type RailState } from '../../hooks/useResizablePanels';
@@ -56,6 +56,8 @@ export default function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
   const goBack = useGoBack('/tasks');
   const queryClient = useQueryClient();
+  // #431: when the history was last read in full (see the ['task-events'] query).
+  const eventsFullReadAt = useRef<{ taskId?: string; at: number } | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
   const storeRole = useAuthStore((s) => s.role);
@@ -95,7 +97,17 @@ export default function TaskDetailPage() {
   // Activity thread (real events). Polls so it reflects actions from other roles.
   const { data: events = [] } = useQuery({
     queryKey: ['task-events', taskId],
-    queryFn: () => getTaskEvents(taskId!),
+    // #431: after the first load, read only new entries; a full read every 5 min
+    // (the safety-net interval) or on a new matter.
+    queryFn: () => {
+      const lastFull = eventsFullReadAt.current;
+      const full = !lastFull || lastFull.taskId !== taskId || Date.now() - lastFull.at >= MATTER_FULL_RELOAD_MS;
+      if (full) {
+        eventsFullReadAt.current = { taskId, at: Date.now() };
+        return getTaskEvents(taskId!);
+      }
+      return getTaskEventsIncremental(taskId!, queryClient.getQueryData<TaskEvent[]>(['task-events', taskId]));
+    },
     enabled: !!taskId,
     staleTime: 5_000,
     refetchInterval: MATTER_FULL_RELOAD_MS, // #431: changes arrive via useMatterChangeWatch

@@ -1,6 +1,7 @@
 import { getDb } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
 import { sendNotificationEmail } from '../services/emailService.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 const COLLECTION = 'notifications';
 
@@ -48,12 +49,20 @@ export const listNotifications = async (req, res) => {
     const uid = req.user?.uid;
     if (!uid) return res.status(401).json({ message: 'Unauthorized' });
 
+    // #431: `?since=<ISO time>` returns only newer ones (the bell's count moved).
+    const sinceRaw = req.query?.since;
+    const sinceMs = sinceRaw === undefined || sinceRaw === '' ? null : Date.parse(String(sinceRaw));
+    if (sinceMs !== null && (Number.isNaN(sinceMs) || String(sinceRaw).length > 40)) {
+      return res.status(400).json({ message: 'The "since" time is not valid.' });
+    }
+
     const db = getDb();
     // Composite index (recipientUid, createdAt desc): firestore.indexes.json.
     let docs;
     try {
-      docs = (await db.collection(COLLECTION)
-        .where('recipientUid', '==', uid)
+      let q = db.collection(COLLECTION).where('recipientUid', '==', uid);
+      if (sinceMs !== null) q = q.where('createdAt', '>=', new Date(sinceMs)); // inclusive; the Portal drops repeats by id
+      docs = (await q
         .orderBy('createdAt', 'desc')
         .limit(NOTIFICATION_LIST_LIMIT)
         .get()).docs;
@@ -62,14 +71,17 @@ export const listNotifications = async (req, res) => {
       // read the old way rather than break the bell.
       if (!isMissingIndex(e)) throw e;
       logger.warn('[notifications] index not ready; reading unbounded');
-      docs = (await db.collection(COLLECTION).where('recipientUid', '==', uid).get()).docs;
+      docs = (await db.collection(COLLECTION).where('recipientUid', '==', uid).get()).docs
+        .filter((d) => sinceMs === null || toMillis(d.data().createdAt) >= sinceMs);
     }
+    noteReads(req, Math.max(1, docs.length));
     const items = docs
       .map(serialize)
       .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
       .slice(0, NOTIFICATION_LIST_LIMIT);
 
     res.status(200).json(items);
+    if (sinceMs !== null) return; // prune runs on full reads only
 
     // Opportunistic cleanup (no cron): AFTER responding, fire-and-forget delete
     // this user's READ notifications older than the TTL. Read = the user already
@@ -117,6 +129,7 @@ export const unreadCount = async (req, res) => {
       if (!isMissingIndex(e)) throw e; // see listNotifications
       count = (await unread.get()).size;
     }
+    noteReads(req, 1);
     res.status(200).json({ count });
   } catch (error) {
     logger.error({ err: error }, 'Error counting unread notifications:');

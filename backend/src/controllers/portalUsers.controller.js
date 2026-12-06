@@ -10,6 +10,7 @@ import {
   normalizeUserProfile,
 } from '../services/userService.js';
 import { afterClientProfileWrite } from '../services/clientName.service.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 /**
  * Unified user-management controller (BMAD architecture §3.5).
@@ -63,8 +64,10 @@ async function resolveProfessional(professionalUid) {
 const STAFF_CACHE_TTL_MS = 60_000;
 const NON_CLIENT_ROLES = VALID_ROLES.filter((r) => r !== 'client');
 let staffCache = null; // { at, data }
+let pickerCache = null; // { at, data }
 
-export function clearStaffCache() { staffCache = null; }
+/** Drop both cached lists. Called after every write through the users router. */
+export function clearStaffCache() { staffCache = null; pickerCache = null; }
 
 export function toStaffRow(uid, d) {
   return clean({
@@ -83,11 +86,39 @@ export const listStaff = async (_req, res) => {
     if (!staffCache || Date.now() - staffCache.at > STAFF_CACHE_TTL_MS) {
       const snap = await db.collection(COLLECTION).where('role', 'in', NON_CLIENT_ROLES).get();
       staffCache = { at: Date.now(), data: snap.docs.map((doc) => toStaffRow(doc.id, doc.data())) };
+      noteReads(_req, Math.max(1, snap.size));
     }
     res.status(200).json({ data: staffCache.data });
   } catch (error) {
     logger.error({ err: error }, 'Error listing staff');
     res.status(500).json({ message: 'Could not load the staff list. Please try again.' });
+  }
+};
+
+/** #431: the Create Matter picker's row: a staff row plus the client fields it reads. */
+export function toPickerRow(uid, d) {
+  return clean({
+    ...toStaffRow(uid, d),
+    organisation: d.organisation,
+    gstReturnFrequency: d.gstReturnFrequency,
+    recurring: d.recurring,
+  });
+}
+
+// GET /api/portal/users/picker: everyone, in picker fields. Create Matter used to
+// page through every full user document on each open; this is served from a 60 s
+// cache (cleared on any user write here), so opening the modal is usually free.
+export const listPickable = async (_req, res) => {
+  try {
+    if (!pickerCache || Date.now() - pickerCache.at > STAFF_CACHE_TTL_MS) {
+      const snap = await db.collection(COLLECTION).get();
+      pickerCache = { at: Date.now(), data: snap.docs.map((doc) => toPickerRow(doc.id, doc.data())) };
+      noteReads(_req, Math.max(1, snap.size));
+    }
+    res.status(200).json({ data: pickerCache.data });
+  } catch (error) {
+    logger.error({ err: error }, 'Error listing users for the picker');
+    res.status(500).json({ message: 'Could not load the list of people. Please try again.' });
   }
 };
 
@@ -189,7 +220,6 @@ export const getUser = async (req, res) => {
 // POST /api/portal/users  — body includes role + all profile fields
 export const createUser = async (req, res) => {
   try {
-    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const adminUid = req.user?.uid || 'admin';
     // Body shape, required fields, role enum, and formats are guaranteed by
     // createUserSchema (validate middleware). Only authorization remains here.
@@ -251,7 +281,6 @@ export const createUser = async (req, res) => {
 // PATCH /api/portal/users/:uid
 export const updateUser = async (req, res) => {
   try {
-    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const { uid } = req.params;
     const adminUid = req.user?.uid || 'admin';
 
@@ -346,7 +375,6 @@ export const updateUser = async (req, res) => {
 // with no matching work simply reports 0 moved.
 export const reassignUserWork = async (req, res) => {
   try {
-    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const { uid } = req.params;
     const { toUid } = req.body; // validated non-empty by reassignWorkSchema
 
@@ -406,7 +434,6 @@ export const reassignUserWork = async (req, res) => {
 // DELETE /api/portal/users/:uid  (admin only — enforced at route)
 export const removeUser = async (req, res) => {
   try {
-    res.on('finish', clearStaffCache); // #431: once the write is done, drop the cached staff list
     const { uid } = req.params;
     const user = await getUserByUid(uid);
     if (!user) return res.status(404).json({ message: 'User not found' });

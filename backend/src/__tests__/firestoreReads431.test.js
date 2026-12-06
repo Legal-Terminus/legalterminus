@@ -118,9 +118,10 @@ test('#431: /staff is admin/manager only and registered before /:uid', () => {
   assert.match(routes, /router\.get\('\/staff',\s+requireRole\('admin', 'manager'\), listStaff\)/);
   assert.ok(routes.indexOf("'/staff'") < routes.indexOf("router.get('/:uid'"));
   const ctl = src('controllers/portalUsers.controller.js');
-  for (const fn of ['createUser', 'updateUser', 'reassignUserWork', 'removeUser']) {
-    assert.match(fnBody('controllers/portalUsers.controller.js', fn), /res\.on\('finish', clearStaffCache\)/, `${fn} clears the cache`);
-  }
+  assert.match(routes, /if \(req\.method !== 'GET'[^)]*\) res\.on\('finish', clearStaffCache\)/, 'every write drops the caches');
+  assert.ok(routes.indexOf('clearStaffCache);') < routes.indexOf("router.post('/'"), 'registered before the write routes');
+  assert.match(routes, /router\.get\('\/picker',\s+requireRole\('admin', 'manager'\), listPickable\)/);
+  assert.ok(routes.indexOf("'/picker'") < routes.indexOf("router.get('/:uid'"));
   assert.match(ctl, /where\('role', 'in', NON_CLIENT_ROLES\)/, 'clients are never read');
 });
 
@@ -152,4 +153,69 @@ test('#431: until the new indexes are built, notifications fall back instead of 
   const list = fnBody('controllers/notifications.controller.js', 'listNotifications');
   assert.match(list, /if \(!isMissingIndex\(e\)\) throw e;/);
   assert.match(fnBody('controllers/notifications.controller.js', 'unreadCount'), /if \(!isMissingIndex\(e\)\) throw e;/);
+});
+
+// ── #431 part 2: incremental reads, My Tasks, picker, read meter ───────────
+
+test('#431: history `since` accepts an ISO time and refuses anything else', async () => {
+  const { parseSince } = await import('../controllers/tasks.controller.js');
+  assert.equal(parseSince(undefined), null);
+  assert.equal(parseSince(''), null);
+  assert.equal(parseSince('2026-12-06T10:00:00.000Z'), '2026-12-06T10:00:00.000Z');
+  assert.equal(parseSince('2026-12-06T15:30:00+05:30'), '2026-12-06T10:00:00.000Z', 'normalised to the stored form');
+  for (const bad of ['yesterday', '2026-12-06', ['2026-12-06T10:00:00Z'], 'x'.repeat(41), '2026-13-45Tzz']) {
+    assert.equal(parseSince(bad), undefined, String(bad));
+  }
+  const body = fnBody('controllers/tasks.controller.js', 'listTaskEvents');
+  assert.match(body, /if \(since === undefined\) return res\.status\(400\)/);
+  assert.match(body, /where\('at', '>=', since\)/, 'inclusive: entries of one batch share a time');
+  assert.match(body, /id: e\.id/, 'ids let the Portal merge');
+});
+
+test('#431: notifications `since` is validated and skips the prune', () => {
+  const list = fnBody('controllers/notifications.controller.js', 'listNotifications');
+  assert.match(list, /return res\.status\(400\)\.json\(\{ message: 'The "since" time is not valid\.' \}\)/);
+  assert.match(list, /where\('createdAt', '>=', new Date\(sinceMs\)\)/);
+  assert.match(list, /if \(sinceMs !== null\) return; \/\/ prune runs on full reads only/);
+});
+
+test('#431: My Tasks basket rule: mine (any of several) or nobody\'s', async () => {
+  const { inMyBasket } = await import('../controllers/tasks.controller.js');
+  assert.equal(inMyBasket({}, 'me'), true, 'unassigned: the pickup pool');
+  assert.equal(inMyBasket({ assignedTo: 'me' }, 'me'), true);
+  assert.equal(inMyBasket({ assignedTo: 'other' }, 'me'), false);
+  assert.equal(inMyBasket({ assignedTo: 'other', assignedToUids: ['other', 'me'] }, 'me'), true, '#192 secondary assignee');
+  assert.equal(inMyBasket({ assignedToUids: ['other'] }, 'me'), false);
+});
+
+test('#431: My Tasks reads active steps in one query and falls back safely', () => {
+  const body = fnBody('controllers/tasks.controller.js', 'listMySteps');
+  assert.match(body, /collectionGroup\('steps'\)\.where\('status', '==', 'active'\)/);
+  assert.match(body, /taskRef\?\.parent\?\.id !== 'tasks'/, 'only steps of matters');
+  assert.match(body, /if \(!inMyBasket\(d\.data\(\), uid\)\) continue;/);
+  assert.match(body, /catch \(err\) \{[\s\S]*?where\('status', 'in', \['pending', 'active'\]\)\.get\(\)/, 'old path on failure');
+  // The per-row filters stay, so the result is the same rows as before.
+  assert.match(body, /if \(assignedList\.length && !assignedList\.includes\(uid\)\) return;/);
+});
+
+test('#431: the Create Matter picker row carries only picker and client-setting fields', async () => {
+  const { toPickerRow } = await import('../controllers/portalUsers.controller.js');
+  const row = toPickerRow('c1', {
+    name: 'Client Co', email: 'c@example.test', role: 'client', organisation: 'Client Co Pvt Ltd',
+    gstReturnFrequency: 'quarterly', recurring: { tds: { frequency: 'quarterly' } },
+    phone: '999', pan: 'ABCDE1234F', aadhaar: '1234', address: 'x', gstPassword: 'secret',
+  });
+  assert.deepEqual(Object.keys(row).sort(), ['email', 'gstReturnFrequency', 'name', 'organisation', 'recurring', 'role', 'uid']);
+});
+
+test('#431: the read meter adds up only real numbers and needs its middleware', async () => {
+  const { readMeter, noteReads } = await import('../middleware/readMeter.middleware.js');
+  const req = {};
+  noteReads(req, 5);
+  assert.equal(req.firestoreReads, undefined, 'no middleware, no counting');
+  const res = { on: () => {} };
+  readMeter(req, res, () => {});
+  noteReads(req, 5); noteReads(req, NaN); noteReads(req, -2); noteReads(req, 1);
+  assert.equal(req.firestoreReads, 6);
+  assert.match(src('server.js'), /app\.use\("\/api", readMeter\)/);
 });

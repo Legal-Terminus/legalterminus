@@ -1,7 +1,8 @@
 import { apiFetch } from './client';
 import type { Notification } from '../types/notification';
 
-export const getNotifications = () => apiFetch<Notification[]>('/api/notifications');
+export const getNotifications = (since?: string) =>
+  apiFetch<Notification[]>(`/api/notifications${since ? `?since=${encodeURIComponent(since)}` : ''}`);
 export const markRead = (id: string) =>
   apiFetch<void>(`/api/notifications/${id}/read`, { method: 'PATCH' });
 export const markAllRead = () =>

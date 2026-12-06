@@ -114,6 +114,13 @@ export const getAllUsers = async (): Promise<PortalUser[]> => {
 export const getStaffUsers = async (): Promise<PortalUser[]> =>
   (await apiFetch<{ data: PortalUser[] }>(`${BASE}/staff`)).data;
 
+/**
+ * #431: everyone, in the fields the Create Matter picker reads (names, role,
+ * organisation, GST and recurring settings). Served from a 60 s backend cache.
+ */
+export const getPickableUsers = async (): Promise<PortalUser[]> =>
+  (await apiFetch<{ data: PortalUser[] }>(`${BASE}/picker`)).data;
+
 export const getUser = (uid: string) => apiFetch<PortalUser>(`${BASE}/${uid}`);
 
 export const createUser = (body: Partial<PortalUser> & { role: Role }) =>
