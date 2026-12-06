@@ -533,6 +533,9 @@ GST Return Filing is no longer the only service that repeats: TDS returns, TDS p
 5. **Given** a repeating matter, **Then** it shows its period, its filing task cannot be completed without a filing date (when the service names one), and Stop / Resume auto-creation on it switches the client's schedule for that service — as for GST (User Story 20).
 6. **Given** a repeating service with a reminder day (e.g. 5), **When** that day comes in the month a matter was opened and the matter is still on its first task with no document from the client, **Then** the client gets the service's reminder email once, and the matter's history says so. A quarterly matter opens on the 1st after its quarter (Q1 on 1 July), so its reminder goes on 5 July (owner, 6 Dec 2026). This applies to GST return matters too (#403).
 
+7. **Given** a repeating service's emails, **Then** their wording may use `{{quarterName}}` ("1st QUARTER"), `{{periodRange}}` ("APR 2026 TO JUN 2026" / "NOVEMBER 2026"), `{{financialYear}}` ("2026-27") and `{{monthName}}` ("November 2026"), and TDS Return Filing, EPF, ESI and EPF & ESI Return Filing come with the firm's own wording (#398, #400–#402; "FY" for the ticket's "TY"). A service whose frequency is chosen per client has a monthly and a quarterly version of each email (#398).
+8. **Given** the TDS payment due date, **Then** it is the 7th of the following month, except March's, due on 30 April (#399); the Statutory Calendar shows the exception.
+
 ### Edge Cases
 
 - A client with a single email linked to multiple client profiles: login resolves to the correct profile based on the primary client lookup; admin can switch context between profiles.
