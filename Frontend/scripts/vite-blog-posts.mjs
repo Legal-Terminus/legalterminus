@@ -21,6 +21,18 @@ const INDEX_ID = 'virtual:blog-posts';
 const POST_PREFIX = 'virtual:blog-post/';
 const RESOLVED = '\0';
 
+/** A blog slug that can be written into generated code as it is. */
+const SAFE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * A JavaScript string literal for generated code: JSON, with the characters
+ * that could end a string or a script tag escaped (<, U+2028, U+2029).
+ */
+const literal = (value) => JSON.stringify(String(value))
+  .replace(/</g, '\\u003C')
+  .replace(/\u2028/g, '\\u2028')
+  .replace(/\u2029/g, '\\u2029');
+
 export default function blogPosts({ root }) {
   const file = path.join(root, 'src/data/blogContent.js');
   let cache = null; // { mtimeKey, text }
@@ -49,13 +61,15 @@ export default function blogPosts({ root }) {
       this.addWatchFile(file);
       const text = await loadText();
       if (bare === INDEX_ID) {
-        const entries = Object.keys(text).map(
-          (slug) => `  ${JSON.stringify(slug)}: () => import(${JSON.stringify(POST_PREFIX + slug)}),`,
+        // Only plain slugs reach the generated code (letters, digits, hyphens).
+        const entries = Object.keys(text).filter((slug) => SAFE_SLUG.test(slug)).map(
+          (slug) => `  ${literal(slug)}: () => import(${literal(POST_PREFIX + slug)}),`,
         );
         return `export default {\n${entries.join('\n')}\n};\n`;
       }
       const slug = bare.slice(POST_PREFIX.length);
-      return `export default ${JSON.stringify(text[slug] ?? '')};\n`;
+      if (!SAFE_SLUG.test(slug) || !Object.hasOwn(text, slug)) return `export default "";\n`;
+      return `export default ${literal(text[slug] ?? '')};\n`;
     },
     handleHotUpdate(ctx) {
       if (ctx.file !== file) return;

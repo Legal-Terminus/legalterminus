@@ -27,7 +27,9 @@ const BlogPost = () => {
   useEffect(() => {
     if (!post) { navigate("/blog", { replace: true }); return; }
     // #184: bodies are bundled, not fetched (WordPress is decommissioned).
-    const load = postLoaders[slug] ?? (() => Promise.resolve({ default: null }));
+    // Only the table's own entries: the slug comes from the address bar, and
+    // `postLoaders["constructor"]` would otherwise be a built-in function.
+    const load = Object.hasOwn(postLoaders, slug) ? postLoaders[slug] : () => Promise.resolve({ default: null });
     let cancelled = false;
     load()
       .then(({ default: html }) => { if (!cancelled) setLoaded({ slug, html: html || null }); })
