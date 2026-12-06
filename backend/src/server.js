@@ -10,6 +10,7 @@ import pinoHttp from "pino-http";
 
 import { FirestoreStore } from "./middleware/firestoreRateLimitStore.js";
 import { logger } from "./config/logger.js";
+import { trustProxy } from "./config/trustProxy.js";
 import { versionInfo } from "./config/version.js";
 
 import blogRoutes from "./routes/blog.routes.js";
@@ -58,6 +59,14 @@ dotenv.config({ path: ".env" });
 dotenv.config({ path: ".env.qa" });
 
 const app = express();
+
+/* ================= PROXY ================= */
+// `req.ip` keys every rate limiter. Which X-Forwarded-For hops may be trusted is
+// decided per hop in config/trustProxy.js (unit-tested in trustProxy.test.js):
+// the socket peer always, any further hop only if it is a Google proxy — which
+// is what Firebase Hosting puts in front of Cloud Run. A fixed hop count cannot
+// be right for both the Hosting path (two hops) and the direct Cloud Run path.
+app.set("trust proxy", trustProxy);
 
 /* ================= FIX __dirname (ES MODULE) ================= */
 const __filename = fileURLToPath(import.meta.url);
@@ -117,6 +126,9 @@ const globalLimiter = rateLimit({
   max: isE2E ? 100_000 : 1000,
   standardHeaders: true,
   legacyHeaders: false,
+  // Firebase Hosting also sends the RFC 7239 `Forwarded` header; req.ip is
+  // derived from X-Forwarded-For on purpose (see config/trustProxy.js).
+  validate: { forwardedHeader: false },
   message: { success: false, error: "Too many requests, please try again later." },
 });
 app.use("/api", globalLimiter);
@@ -133,6 +145,9 @@ const sensitiveLimiter = rateLimit({
   max: isE2E ? 100_000 : 20, // see isE2E above — real limit in production
   standardHeaders: true,
   legacyHeaders: false,
+  // Firebase Hosting also sends the RFC 7239 `Forwarded` header; req.ip is
+  // derived from X-Forwarded-For on purpose (see config/trustProxy.js).
+  validate: { forwardedHeader: false },
   store: new FirestoreStore(),
   keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip),
   message: { success: false, error: "Too many attempts, please try again later." },
