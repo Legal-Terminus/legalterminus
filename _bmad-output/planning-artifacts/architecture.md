@@ -3641,3 +3641,16 @@ code's own functions on QA (`qa-data` only): 35 synthetic (sweep, approval, back
 Repeats, filing dates, tags, sheet) and 13 on real GST matters cloned read-only from production with every
 personal detail replaced (production checked unchanged afterwards). Run on v1.6.0-lt.32 and on the new
 code the same day, `compare.mjs` reports IDENTICAL; a one-character GST change shows as 37 differences.
+
+**TDS return due dates (#398).** Statutory rule kind `month_end_after` { monthsAfter, monthsAfterFor }:
+the last day of the month N months after the period's last month (`tds_return_q`: 1, March → 2), so
+31 Jul / 31 Oct / 31 Jan / 31 May. A dated override still extends one quarter.
+
+**Registers with one row per period (#398, TDS Sheet).** A book may set `periodDefault`
+('quarterly' for TDS) and a `period` column in its record key (TDS: TAN + Return Period). A row typed or
+uploaded without a period gets the period being filed now (`withDefaultPeriod`), so the firm's Excel still
+updates by TAN. The #394 register sync gives a recurring matter's row its period, copies the columns
+marked `carryForward` from the client's latest earlier row (`sourceClientUid`) before the key is made,
+and fills the columns set under "Filled from the matter" (`sheets[key].filledFrom = { column: { kind:
+step_done | step_filing_date, step } }`, saved with the columns, Zod + `cleanFilledFrom`) — last change
+wins, as for every derived cell.

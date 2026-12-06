@@ -8548,9 +8548,12 @@ cloned to QA, anonymised and read-only.
   any recurring service. GST before / after: IDENTICAL (35 synthetic + 13 production-clone scenarios).
 - **Phase 2 — reminders (#403, done on branch):** reminder day per service (GST's on its Repeats card),
   reminder templates, daily reminder run.
-- **Phase 3 — the new services (#398–#402):** TDS return due dates (31 Jul / 31 Oct / 31 Jan / 31 May),
-  ready TDS return, TDS payment and PF & ESI services with the firm's email wording, period sheets for the TDS
-  register (one row per quarter, client cells carried forward, work columns filled from the steps).
+- **Phase 3 — the new services (#398–#402, done on branch):** TDS return due dates (31 Jul / 31 Oct /
+  31 Jan / 31 May); the TDS Sheet with one row per quarter (client cells carried forward, columns "Filled
+  from the matter"). The five services already exist on the live site (built by the firm, no matters yet):
+  they need only their Repeats setting and email wording — configuration, no code. TDS return's "Filing of
+  TDS Return" is the final step there; for its filing date to be required it must be a normal task
+  followed by a final step (the firm's edit).
 - **Phase 4 — simpler service editor:** essentials first, the rest under "More options" (separate epic).
 - Risks / open items: TDS "TY" shipped as "FY"; EPF & ESI shipped as one ready service (clone for separate);
   PR No. and statement status stay manual; GST's reminder day lives on a GST service's catalog entry.

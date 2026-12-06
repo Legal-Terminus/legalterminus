@@ -143,7 +143,11 @@ async function notices(taskIds) {
   }
   return out.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
-function takeEmails() {
+// Some emails (staff notices) are sent in the background: wait for them to
+// land before collecting, so a slow one is never counted in the next scenario
+// or missed.
+async function takeEmails() {
+  await new Promise((r) => setTimeout(r, 1500));
   const mails = OUTBOX.splice(0).map((m) => ({ to: m.to, cc: m.cc ?? null, subject: m.subject, text: m.text }));
   return mails.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
@@ -208,32 +212,32 @@ async function scenarios(C) {
 
   log('S1 monthly sweep');
   let r = await sweep(C.monthly, '2031-03-01T04:00:00Z');
-  out.s1_monthlyFirst = { result: r, matters: await Promise.all(ids(r).map(matter)), runs: await runRecords(C.monthly), emails: takeEmails(), notices: await notices(ids(r)) };
+  out.s1_monthlyFirst = { result: r, matters: await Promise.all(ids(r).map(matter)), runs: await runRecords(C.monthly), emails: await takeEmails(), notices: await notices(ids(r)) };
   const firstMonthly = ids(r)[0];
 
   log('S2 same day again');
-  out.s2_sameDayAgain = { result: await sweep(C.monthly, '2031-03-01T05:00:00Z'), emails: takeEmails() };
-  out.s2b_laterSameMonth = { result: await sweep(C.monthly, '2031-03-17T05:00:00Z'), emails: takeEmails() };
+  out.s2_sameDayAgain = { result: await sweep(C.monthly, '2031-03-01T05:00:00Z'), emails: await takeEmails() };
+  out.s2b_laterSameMonth = { result: await sweep(C.monthly, '2031-03-17T05:00:00Z'), emails: await takeEmails() };
 
   log('S3 approve, then next month');
   out.s3_approve = await call(tasks.approveTask, { params: { taskId: firstMonthly } });
   out.s3_approve.matter = await matter(firstMonthly);
   r = await sweep(C.monthly, '2031-04-01T04:00:00Z');
-  out.s3_nextMonthAutoApproved = { result: r, matters: await Promise.all(ids(r).map(matter)), emails: takeEmails(), notices: await notices(ids(r)) };
+  out.s3_nextMonthAutoApproved = { result: r, matters: await Promise.all(ids(r).map(matter)), emails: await takeEmails(), notices: await notices(ids(r)) };
   const secondMonthly = ids(r)[0];
 
   log('S4 quarterly');
   r = await sweep(C.quarterly, '2031-04-01T04:00:00Z');
-  out.s4_quarterly = { result: r, matters: await Promise.all(ids(r).map(matter)), runs: await runRecords(C.quarterly), emails: takeEmails() };
-  out.s4b_quarterlyMidQuarter = { result: await sweep(C.quarterly, '2031-05-01T04:00:00Z'), emails: takeEmails() };
+  out.s4_quarterly = { result: r, matters: await Promise.all(ids(r).map(matter)), runs: await runRecords(C.quarterly), emails: await takeEmails() };
+  out.s4b_quarterlyMidQuarter = { result: await sweep(C.quarterly, '2031-05-01T04:00:00Z'), emails: await takeEmails() };
   r = await sweep(C.quarterly, '2031-07-01T04:00:00Z');
-  out.s4c_quarterlyNext = { result: r, matters: await Promise.all(ids(r).map(matter)), emails: takeEmails() };
+  out.s4c_quarterlyNext = { result: r, matters: await Promise.all(ids(r).map(matter)), emails: await takeEmails() };
 
   log('S5 set after the period / deactivated');
-  out.s5_setAfterPeriod = { result: await sweep(C.late, '2031-03-01T04:00:00Z'), emails: takeEmails() };
+  out.s5_setAfterPeriod = { result: await sweep(C.late, '2031-03-01T04:00:00Z'), emails: await takeEmails() };
   r = await sweep(C.late, '2031-04-01T04:00:00Z');
-  out.s5b_setBeforeNext = { result: r, matters: await Promise.all(ids(r).map(matter)), emails: takeEmails() };
-  out.s5c_deactivated = { result: await sweep(C.off, '2031-03-01T04:00:00Z'), emails: takeEmails() };
+  out.s5b_setBeforeNext = { result: r, matters: await Promise.all(ids(r).map(matter)), emails: await takeEmails() };
+  out.s5c_deactivated = { result: await sweep(C.off, '2031-03-01T04:00:00Z'), emails: await takeEmails() };
 
   log('S6 back periods');
   const today = indiaDate();
@@ -242,7 +246,7 @@ async function scenarios(C) {
   const backBody = { clientUid: C.back, serviceKey: 'gst-returns', organisation: `${RUN} back Private Limited`, paymentStatus: 'not_paid', gstStartPeriod: start };
   const b1 = await call(tasks.createTask, { body: { ...backBody } });
   const backIds = (b1.payload?.created ?? []).map((c) => c.id);
-  out.s6_backPeriods = { start, result: b1, matters: await Promise.all(backIds.map(matter)), runs: await runRecords(C.back), emails: takeEmails() };
+  out.s6_backPeriods = { start, result: b1, matters: await Promise.all(backIds.map(matter)), runs: await runRecords(C.back), emails: await takeEmails() };
   out.s6b_again = await call(tasks.createTask, { body: { ...backBody } });
   out.s6c_deleteMiddle = await call(tasks.deleteTask, { params: { taskId: backIds[1] } });
   const b3 = await call(tasks.createTask, { body: { ...backBody } });
@@ -252,7 +256,7 @@ async function scenarios(C) {
   log('S7 stop / resume');
   out.s7_stop = await call(tasks.setGstAutoCreation, { params: { taskId: secondMonthly }, body: { on: false } });
   out.s7_stopUser = await user(C.monthly);
-  out.s7_stopSweep = { result: await sweep(C.monthly, '2031-05-01T04:00:00Z'), emails: takeEmails() };
+  out.s7_stopSweep = { result: await sweep(C.monthly, '2031-05-01T04:00:00Z'), emails: await takeEmails() };
   out.s7_resume = await call(tasks.setGstAutoCreation, { params: { taskId: secondMonthly }, body: { on: true } });
   const resumed = await user(C.monthly);
   out.s7_resumeUser = { gstReturnFrequency: resumed.gstReturnFrequency, setAtIsSet: !!resumed.gstReturnFrequencySetAt };
@@ -265,7 +269,7 @@ async function scenarios(C) {
     result: { code: rep.code, status: rep.payload?.status },
     matter: await matter(rep.payload?.id),
     user: { gstReturnFrequency: repeatUser.gstReturnFrequency, setAtIsSet: !!repeatUser.gstReturnFrequencySetAt },
-    emails: takeEmails(),
+    emails: await takeEmails(),
   };
 
   log('S9 filing date');
@@ -515,7 +519,7 @@ async function prodScenarios(P) {
       matters: await Promise.all(ids(next).map(matter)), runs: await runRecords(c),
     });
   }
-  out.p3_emails = takeEmails();
+  out.p3_emails = await takeEmails();
   out.p3_notices = await notices(out.p3_sweep.flatMap((s) => ids(s.nextMonth)));
 
   log('P4 back periods for clients with matters');
@@ -528,7 +532,7 @@ async function prodScenarios(P) {
     const created = (r.payload?.created ?? []).map((x) => x.id);
     out.p4_backPeriods.push({ client: c, start, result: r, matters: await Promise.all(created.map(matter)) });
   }
-  out.p4_emails = takeEmails();
+  out.p4_emails = await takeEmails();
 
   log('P5 filing dates and step completion on the real flow');
   out.p5_filing = [];
