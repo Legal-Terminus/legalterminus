@@ -9,7 +9,7 @@
 ### 1. Every route must declare its authorization
 - **Default to locked.** A new route gets `verifyToken` + `requireRole(...)` UNLESS it is *intentionally* public.
 - **Mutations are never public.** Any `POST` / `PUT` / `PATCH` / `DELETE` that writes data, and any `GET` that returns PII or internal data, MUST require `verifyToken` and an explicit `requireRole(...)`.
-- **Only these are public:** the marketing-site contact-form `POST /api/contact`, `GET /api/public/pricing` (the website's prices — a read of what the site already shows; E24-S01), `GET /api/orders/config` and `POST /api/orders/webhook` (the payment gateway's message — authenticated by a signature over the raw body, never by a token; E24-S02), `POST /api/public/account/{password-reset,sign-in-link}` (the sign-in page's "can't get in" requests — per-IP limit, `.strip()` schema, uniform 202; see `routes/publicAccount.routes.js`, #203), payment gateway callbacks (`/api/payment/redirect`), public content **reads** (`GET` blogs/categories/employees/testimonials), and `GET /api/auth/firebase-config`. Anything else is authenticated.
+- **Only these are public:** the marketing-site contact-form `POST /api/contact`, `GET /api/public/pricing` (the website's prices — a read of what the site already shows; E24-S01), `GET /api/orders/config` and `POST /api/orders/webhook` (the payment gateway's message — authenticated by a signature over the raw body, never by a token; E24-S02), `POST /api/public/account/{password-reset,sign-in-link}` (the sign-in page's "can't get in" requests — per-IP limit, `.strip()` schema, uniform 202; see `routes/publicAccount.routes.js`, #203), payment gateway callbacks (`/api/payment/redirect`), the browsers' CSP violation reports `POST /api/public/csp-report` (logs only, per-IP limit, 16 KB cap, URLs cut to origin + path; LT #423), public content **reads** (`GET` blogs/categories/employees/testimonials), and `GET /api/auth/firebase-config`. Anything else is authenticated.
 - Pattern for content management routes:
   ```js
   router.get("/all", getAll);                          // public read
@@ -43,6 +43,12 @@
 
 ### 6. App-wide middleware (already in `server.js` — keep it)
 - `helmet` (security headers), rate limiting (strict on `/api/auth`, `/api/payment`, `/api/contact`), `express.json({ limit: "1mb" })`, and a global error handler that hides internals. New sensitive public endpoints should be added to the strict rate limiter.
+
+### 6a. Content-Security-Policy (LT #423)
+- The website and the Portal share ONE policy, set as a Hosting header on `**` in `firebase.json` and `firebase.qa.json` (keep the two identical except the `Reporting-Endpoints` host). The Portal's Cloud Run responses get it too; the mobile apps load their bundled Portal and do not.
+- It runs as `Content-Security-Policy-Report-Only`. Violations are logged by `POST /api/public/csp-report` — in Cloud Logging, service `legal-terminus-api`, filter `jsonPayload.csp.directive:*`.
+- **Before enforcing** (renaming the header to `Content-Security-Policy`): a week of reports from production with no violation that a real page needs; add each legitimate origin to the right directive, never `*` or a bare `https:` outside `img-src`. Enforce on QA first.
+- A new third-party script, frame, font or API call (including a tag added in Google Tag Manager) needs its origin in the policy.
 
 ### 7. Secrets & keys
 - Service-account JSON, `.pem`, `.key`, `.p12`, and any `.env*` (except `.env.example`) are gitignored — never commit them. If a key is ever exposed, **rotate it** (don't just delete the file): GCP service-account keys via `gcloud iam service-accounts keys create/delete`, then update local env + GitHub Secrets together.
