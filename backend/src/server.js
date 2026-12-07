@@ -20,6 +20,7 @@ import videoTestimonialRoutes from "./routes/videotestimonial.routes.js";
 import testimonialRoutes from "./routes/testimonialRoute.js";
 import authRoutes from "./routes/auth.routes.js";
 import publicAccountRoutes from "./routes/publicAccount.routes.js";
+import cspReportRoutes from "./routes/cspReport.routes.js";
 import pricingRoutes, { publicPricingRouter } from "./routes/pricing.routes.js";
 import ordersRoutes from "./routes/orders.routes.js";
 import couponsRoutes from "./routes/coupons.routes.js";
@@ -183,6 +184,9 @@ app.use("/api/auth", sensitiveLimiter, authRoutes);
 // #203: forgot-password and sign-in-link requests — unauthenticated by
 // necessity, uniform 202 answers; see routes/publicAccount.routes.js.
 app.use("/api/public/account", publicAccountRoutes);
+// LT #423: browsers' Content-Security-Policy violation reports (report-only
+// mode). Public by necessity, logs only; see routes/cspReport.routes.js.
+app.use("/api/public/csp-report", cspReportRoutes);
 // E24-S01: the price catalogue. The public route is a read of prices already
 // printed on the website; changing them is admin-only.
 app.use("/api/public/pricing", publicPricingRouter);
