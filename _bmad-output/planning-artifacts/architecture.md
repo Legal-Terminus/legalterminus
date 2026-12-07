@@ -3681,6 +3681,12 @@ and fills the columns set under "Filled from the matter" (`sheets[key].filledFro
 step_done | step_filing_date, step } }`, saved with the columns, Zod + `cleanFilledFrom`) — last change
 wins, as for every derived cell.
 
+
+**Filing task may be an authored final step (#400, 2026-12-07).** `recurring.filingStep` can name any
+materialised step, including an authored `final` one ("Filing of TDS Return"); only the synthetic end marker
+(`isSyntheticFinalStep`) is excluded from the Repeats card's list. The FILING_DATE_REQUIRED gate runs on the
+active step for `COMPLETE_STEP`, which is how an authored final step is completed.
+
 ## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
 
 **Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday
@@ -3738,3 +3744,12 @@ and re-read, not how much data there is.
 - *Read meter:* `middleware/readMeter.middleware.js` on `/api`; hot handlers call `noteReads(req, n)`;
   logged at `debug` per request. The bill's truth stays the Monitoring read_count metric.
 - *Timers:* Portal polling never runs in a hidden tab (`refetchIntervalInBackground: false`).
+
+## Content-Security-Policy (#423, 2026-12-07)
+
+One policy for the website and the Portal, as a Firebase Hosting header on `**` (`firebase.json`,
+`firebase.qa.json`; Hosting adds it to the Portal's Cloud Run responses too). It ships as
+`Content-Security-Policy-Report-Only` with `report-uri` and `report-to` → `POST /api/public/csp-report`, a
+public, log-only sink (per-IP limit, 16 KB, URLs reduced to origin + path). Enforcement is a later,
+separate change after a week of production reports. The mobile apps load their bundled Portal and are not
+covered. Rules for adding origins: `docs/agents/security.md` §6a.

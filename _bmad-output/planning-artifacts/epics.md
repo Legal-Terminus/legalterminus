@@ -8647,3 +8647,29 @@ dependencies). One commit per item on `chore/maintenance-2026-12-06`.
 - Verified: backend `npm test` 661/661; Portal and Frontend `vite build`; iOS simulator build
   (manifest bundled); Android `assembleDebug`. `docs/releases/SYNC.md` gets its row with the
   release that carries these. User-visible: no.
+
+### Filing date on a final task; Content-Security-Policy report-only (2026-12-07, #400, #423) 🔄 In review
+
+Branch `fix/400-423-filing-date-csp`.
+- **#400 — filing date mandatory on TDS / EPF / ESI:** the firm asked for GST's rule (the filing task
+  cannot be completed without its filing date) on TDS Return Filing, TDS Payment, EPF, ESI and EPF & ESI.
+  The engine already did this for any recurring service (`recurring.filingStep`, the FILING_DATE_REQUIRED
+  gate in `transitionTask`), but the Repeats card's "Filing date recorded at" list left out every `final`
+  step — and those workflows end on an authored final task ("Filing of TDS Return"). The list now leaves
+  out only the generated "Completed" / "Done" marker (`isSyntheticFinalStep`). Authored final steps park
+  on `COMPLETE_STEP` (#144), which the gate covers. No workflow has to change.
+  e2e `recurring-services.spec.ts`: the test service ends on an authored final task, which the list offers.
+- **#423 — CSP report-only:** one `Content-Security-Policy-Report-Only` header on `**` in `firebase.json`
+  and `firebase.qa.json` (website and Portal; the apps' bundled Portal is not covered), plus
+  `Reporting-Endpoints`. Reports go to `POST /api/public/csp-report` (`routes/cspReport.routes.js`):
+  public by necessity, logs only, per-IP limit 60 / 15 min, 16 KB, Zod keeps six fields, URLs cut to origin
+  + path (sign-in links carry tokens). Policy dry-run on the live home, blog, contact and Portal sign-in
+  pages: 4 gaps found and added (GA collect, DoubleClick, Google Maps embed), then 0 violations. Rules:
+  `docs/agents/security.md` §6a. Tests: `cspReport.test.js` (4), e2e `csp-report.spec.ts`.
+- Verified: backend 708/708, Portal unit 8/8, Portal build, e2e recurring-services 15/15 + csp-report.
+- Risks / open items: the firm still has to pick the filing task on each of the five services (Services →
+  service → Repeats → "Filing date recorded at"; owner approval to set it for them); matters already open
+  pick the rule up at once, so an in-progress filing task with no date can no longer be completed until a
+  date is saved. CSP: signed-in Portal pages and GTM-added tags were not dry-run — the week of reports
+  covers them; enforcing is a later change (QA first). `'unsafe-inline'` stays for scripts while GTM and the
+  Meta pixel are inline. User-visible: #400 yes (Repeats card option); #423 no.
