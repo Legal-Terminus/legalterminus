@@ -14,7 +14,7 @@
  *
  * Safe to re-run (idempotent): docs without `type` are skipped.
  */
-import admin from 'firebase-admin';
+import { FieldValue } from 'firebase-admin/firestore';
 import { getDb } from '../src/config/firebase.js';
 
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -38,7 +38,7 @@ async function run() {
     console.log(`${DRY_RUN ? '[dry]' : '[fix]'} ${doc.id}  delete type=${JSON.stringify(data.type)}  (role=${JSON.stringify(data.role)})`);
 
     if (!DRY_RUN) {
-      batch.update(doc.ref, { type: admin.firestore.FieldValue.delete() });
+      batch.update(doc.ref, { type: FieldValue.delete() });
       if (++pending >= batchSize) { await batch.commit(); batch = db.batch(); pending = 0; }
     }
   }

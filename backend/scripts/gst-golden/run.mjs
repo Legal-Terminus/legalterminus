@@ -326,9 +326,9 @@ async function scenarios(C) {
 // same role. The real service (its steps and titles) is copied as is.
 const PROD = (() => {
   const req = createRequire(path.join(ROOT, 'package.json'));
-  const admin = req('firebase-admin');
+  const { getApp } = req('firebase-admin/app');
   const { getFirestore } = req('firebase-admin/firestore');
-  const p = getFirestore(admin.app()); // the default database = production
+  const p = getFirestore(getApp()); // the default database = production
   const pid = typeof p._databaseId === 'string' ? p._databaseId : (p._databaseId?.database ?? p.databaseId);
   if (pid !== '(default)') throw new Error(`Expected production to be the default database, got "${pid}".`);
   return {

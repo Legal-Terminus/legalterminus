@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { getAuth } from "firebase-admin/auth";
 import { getDb } from "../config/firebase.js";
 import { logger } from "../config/logger.js";
 import { isReadOnlyRole } from '../config/roles.js';
@@ -60,7 +60,7 @@ export const verifyToken = async (req, res, next) => {
 
   const token = authHeader.split("Bearer ")[1];
   try {
-    const decoded = await admin.auth().verifyIdToken(token);
+    const decoded = await getAuth().verifyIdToken(token);
     req.user = decoded; // { uid, email, role?, ... }
 
     // E24-S00: QA and production share sign-in accounts. On QA a real account

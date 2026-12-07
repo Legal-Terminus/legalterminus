@@ -347,9 +347,9 @@ export const updateUser = async (req, res) => {
     // Sync the Firebase custom claim only when a role was actually (and
     // legitimately) written. `role` itself is already persisted in `updates`.
     if (writableRole) {
-      const { admin } = await import('../config/firebase.js');
+      const { getAuth } = await import('../config/firebase.js');
       try {
-        await admin.auth().setCustomUserClaims(uid, { role: writableRole });
+        await getAuth().setCustomUserClaims(uid, { role: writableRole });
       } catch (e) {
         logger.warn({ err: e, uid: logValue(uid) }, '[updateUser] Could not set claims');
       }
