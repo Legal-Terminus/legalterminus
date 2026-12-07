@@ -54,7 +54,8 @@ test.beforeAll(async () => {
       steps: [
         { stepNumber: 1, title: 'Collect the quarter\'s data from the client', type: 'step', transitions: [{ event: 'COMPLETE_STEP', to: 2 }] },
         { stepNumber: 2, title: 'Return filed', type: 'step', transitions: [{ event: 'COMPLETE_STEP', to: 3 }] },
-        { stepNumber: 3, title: 'Done', type: 'final' },
+        // LT #400: an authored last task marked final, as the firm's TDS / EPF / ESI workflows end.
+        { stepNumber: 3, title: 'Update the TDS register', type: 'final' },
       ],
     } });
     expect(res.ok(), await res.text()).toBeTruthy();
@@ -88,6 +89,9 @@ test('an admin sets a service to repeat on its Repeats card', async ({ adminPage
   await expect(adminPage.getByText('Repeats', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
   await expect(adminPage.getByLabel('Repeats')).toHaveValue('quarterly');
   await expect(adminPage.getByLabel('Filing date recorded at')).toHaveValue('2');
+  // LT #400: the authored last task (a final step) can take the filing date.
+  const filingOptions = await adminPage.getByLabel('Filing date recorded at').locator('option').allTextContents();
+  expect(filingOptions).toContain('Update the TDS register');
   await expect(adminPage.getByLabel('Remind the client on day')).toHaveValue('5');
   // Its two emails are editable with the others.
   const a = await admin();

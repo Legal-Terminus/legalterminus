@@ -10,6 +10,7 @@ import {
 } from '../../api/services';
 import { getStatutoryCalendar } from '../../api/settings';
 import type { WorkflowStepDef } from '../../api/workflowDefinitions';
+import { isSyntheticFinalStep } from '@shared/workflows/definitionSchema.js';
 
 type Frequency = ServiceRecurring['frequency'] | '';
 
@@ -65,7 +66,10 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
     onError: (e: Error) => toast.error(e.message || 'Could not save.'),
   });
 
-  const workSteps = steps.filter((s) => s.type !== 'final');
+  // LT #400: a service's authored last task ("Filing of TDS Return") is often a
+  // `final` step and takes the filing date like any other; only the generated
+  // "Completed" / "Done" marker, which nobody works, is left out.
+  const workSteps = steps.filter((s) => !isSyntheticFinalStep(s));
   const summary = isGst
     ? `GST returns: by each client's GST setting${saved?.reminderDay ? `, reminder on day ${saved.reminderDay}` : ''}`
     : saved?.frequency ? `Repeats ${saved.frequency === 'client' ? 'monthly or quarterly (per client)' : saved.frequency}` : 'Does not repeat';
