@@ -366,8 +366,9 @@ const COMPANY_SHEETS = [
       f('tan', 'TAN NO', 'text', { aliases: ['TAN', 'TAN NUMBER', 'TAN NO.'], carryForward: true }),
       f('period', 'Return Period', 'text', { aliases: ['PERIOD', 'QUARTER', 'RETURN PERIOD'] }),
       f('user_id', 'USER ID', 'text', { aliases: ['USERID', 'LOGIN ID'], carryForward: true }),
-      f('traces_password', 'Traces Password', 'text', { aliases: ['TRACES PASSWORD', 'TRACES PWD', 'TRACES PSWD'], carryForward: true }),
-      f('it_password', 'IT Password', 'text', { aliases: ['INCOME TAX PASSWORD', 'IT PWD', 'IT PSWD'], carryForward: true }),
+      // LT #398 (12 Dec, owner): sealed and masked like the GST password (#279).
+      f('traces_password', 'Traces Password', 'text', { secret: true, aliases: ['TRACES PASSWORD', 'TRACES PWD', 'TRACES PSWD'], carryForward: true }),
+      f('it_password', 'IT Password', 'text', { secret: true, aliases: ['INCOME TAX PASSWORD', 'IT PWD', 'IT PSWD'], carryForward: true }),
       select('tds_data_received', 'TDS Data Received', YES_NO, { aliases: ['DATA RECEIVED'] }),
       select('excel_prepared', 'Excel Prepared', YES_NO, { aliases: ['EXCEL PREPARE'] }),
       select('final_excel_mail', 'Final Excel Mail to Client', YES_NO, { aliases: ['FINAL EXCEL MAIL', 'FINAL EXCEL MAIL TO CLIENT'] }),

@@ -8697,3 +8697,8 @@ The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-s
   password — owner to decide; the carry overwrites later quarters' values even if someone typed them there
   (as the GST sheet does). Production: EPF / ESI / EPF & ESI were re-saved by the firm with task 41 on
   8–9 Dec; after this release they can add task 44 as a second filing date. User-visible: yes.
+- **TDS passwords sealed (12 Dec, owner):** Traces Password and IT Password are `secret: true` like the
+  GST password (#279): stored encrypted under `secrets`, masked in the sheet, copied with one click
+  (no portal is opened — the server sends a login link only for the GST password). A new quarter's row
+  copies the sealed value; an edit or a clear carries to later quarters. Older plain values are sealed
+  on their first reveal or edit. The Excel download no longer carries these two columns (as GST).
