@@ -8673,3 +8673,27 @@ Branch `fix/400-423-filing-date-csp`.
   date is saved. CSP: signed-in Portal pages and GTM-added tags were not dry-run — the week of reports
   covers them; enforcing is a later change (QA first). `'unsafe-inline'` stays for scripts while GTM and the
   Meta pixel are inline. User-visible: #400 yes (Repeats card option); #423 no.
+
+### TDS Sheet carry-forward and period filter; several filing dates per service (2026-12-12, #398, #400) 🔄 In review
+
+The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-sheet-filing-tags`.
+- **#400 — several filing dates per service:** a service's Repeats setting holds `filingSteps: [{ step,
+  label }]` (at most 6, one per task) instead of one `filingStep`; an older setting reads as one tag named
+  "Filing" and is replaced on the next save (one source of truth). Each tag is its own "Add Filing Date",
+  completion gate and "<name> filed on" tag on the matter; the sheet's "filing date" columns already worked
+  per task. Repeats card: rows of task + name, add / remove, a task only once, Save blocked while a row has
+  no task. `recurringFamilies.filingTagsOf`, `serviceRecurringSchema.filingSteps`.
+- **#398 — TDS Sheet:** (1) a change to the client's carry-forward columns (user id, Traces / IT password,
+  company, assignee, checker, client) on one quarter's row is carried to the client's later quarters, a
+  cleared value cleared there too (`matterSheetSync.carryForwardSheetEdit`; the row key — TAN, Return Period
+  — never moves); (2) a new quarter's row copies from the latest EARLIER quarter, not the last row created
+  (`latestEarlierRow`), so a back period opened late does not copy a later quarter; (3) the Return Period
+  filter the GST sheets have (a sheet with `periodDefault` now exposes `frequency`). A cleared password was
+  already accepted (tested on qa-data 11 Dec: PATCH null / '' removes it) — not reproduced.
+- Tests: `tdsSheetCarry.test.js` (2), `recurringFamilies.test.js` +1; backend 711/711. e2e
+  `recurring-services.spec.ts` (second filing date via the card; Q2 edit reaches Q3, cleared password
+  clears Q3, Q1 untouched) and `worksheets.spec.ts` (TDS period filter): 31/31 with `csp-report`.
+- Risks / open items: TDS passwords are stored and shown as plain text, unlike the GST sheet's sealed
+  password — owner to decide; the carry overwrites later quarters' values even if someone typed them there
+  (as the GST sheet does). Production: EPF / ESI / EPF & ESI were re-saved by the firm with task 41 on
+  8–9 Dec; after this release they can add task 44 as a second filing date. User-visible: yes.
