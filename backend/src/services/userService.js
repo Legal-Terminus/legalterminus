@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { db, admin } from '../config/firebase.js';
+import { db, getAuth } from '../config/firebase.js';
 import { logger } from "../config/logger.js";
 import { logValue } from '../utils/sanitize.js';
 import { invalidateIdentity } from '../middleware/auth.middleware.js';
@@ -75,7 +75,7 @@ export const upsertUser = async (email, role, profileData, options = {}) => {
 
     // ===== 1. Check Firebase Auth by email =====
     try {
-      userRecord = await admin.auth().getUserByEmail(email);
+      userRecord = await getAuth().getUserByEmail(email);
       logger.info({ email: logValue(email) }, '[UPSERT] Firebase Auth found');
     } catch (authError) {
       // User doesn't exist in Firebase Auth
@@ -159,7 +159,7 @@ export const upsertUser = async (email, role, profileData, options = {}) => {
         // #166: firestore.rules resolves an additional client login's scope from
         // the CLAIM (rules cannot read the user doc cheaply), so it must be
         // stamped alongside the role wherever claims are written.
-        await admin.auth().setCustomUserClaims(uid, clean({
+        await getAuth().setCustomUserClaims(uid, clean({
           role,
           primaryClientUid: profileData?.primaryClientUid ?? undefined,
         }));
@@ -209,7 +209,7 @@ export const upsertUser = async (email, role, profileData, options = {}) => {
     logger.info({ email: logValue(email), role: logValue(role), provider: logValue(authProvider) }, '[CREATE] New user');
 
     // Create Firebase Auth account
-    const newUserRecord = await admin.auth().createUser({
+    const newUserRecord = await getAuth().createUser({
       email,
       password: generateTempPassword(), // throwaway — user sets their own via reset email
     });
@@ -237,7 +237,7 @@ export const upsertUser = async (email, role, profileData, options = {}) => {
     await db.collection('users').doc(newUid).set(clean(firestoreData));
 
     // Set custom claims
-    await admin.auth().setCustomUserClaims(newUid, clean({
+    await getAuth().setCustomUserClaims(newUid, clean({
       role,
       primaryClientUid: profileData?.primaryClientUid ?? undefined,
     })); // #166
@@ -317,7 +317,7 @@ export const validateProfileData = (data, requiredFields = []) => {
  */
 export const emailExists = async (email) => {
   try {
-    await admin.auth().getUserByEmail(email);
+    await getAuth().getUserByEmail(email);
     return true;
   } catch (error) {
     if (error.code === 'auth/user-not-found') {
@@ -388,7 +388,7 @@ export const updateUserRole = async (uid, newRole) => {
     });
 
     // Update custom claims
-    await admin.auth().setCustomUserClaims(uid, { role: newRole });
+    await getAuth().setCustomUserClaims(uid, { role: newRole });
     invalidateIdentity(uid); // the new role applies on the next request, not in 60s
 
     logger.info({ uid: logValue(uid), role: logValue(newRole) }, '[updateUserRole] Role updated');
@@ -441,7 +441,7 @@ export const deleteUser = async (uid) => {
   }
 
   try {
-    await admin.auth().deleteUser(uid);
+    await getAuth().deleteUser(uid);
     authDeleted = true;
   } catch (error) {
     if (error?.code === 'auth/user-not-found') {

@@ -8702,3 +8702,21 @@ The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-s
   (no portal is opened — the server sends a login link only for the GST password). A new quarter's row
   copies the sealed value; an edit or a clear carries to later quarters. Older plain values are sealed
   on their first reveal or edit. The Excel download no longer carries these two columns (as GST).
+
+
+### Major dependency upgrades: firebase-admin 14, firebase 13; Capacitor 9 held (2026-12-07, #422) 🔄 In review
+
+Branch `chore/422-major-upgrades`. Design notes: `architecture.md`, "Dependency sources and the
+Node.js pin", paragraph "Major upgrades of 2026-12-07".
+- **Backend `firebase-admin` 12.7 → 14.5.1.** v14 removes the `admin.*` namespace; all call sites
+  use the modular entry points (`firebase-admin/app`, `/auth`, `/firestore`, `/storage`).
+  Clears 7 of the 9 backend moderate advisories; the 2 left are `minimatch` under `nodemon` (dev).
+- **`firebase` 12.19 → 13.4.0** in Portal, Frontend and MobileApp. No call site changed (13's
+  breaking changes are all in AI Logic). Portal and MobileApp override the optional `firebase`
+  peer of `@capacitor-firebase/authentication` 8.x (`^12.6.0`); its web layer never runs.
+- **Capacitor 8 → 9: not done.** `@capacitor-firebase/authentication` has no Capacitor 9 release
+  yet (9.0.0 is in its release PR), and 8.x under Capacitor 9's SwiftUI entry point does not get
+  the sign-in return URL on iOS; 9.x also drops CocoaPods, so the iOS project moves to SPM with it.
+  Capacitor 9 further needs Xcode 27, Android SDK 37 / AGP 9.4, minSdk 26 (drops Android 7.x) and
+  edge-to-edge. Next step: a separate change once the plugin's 9.0.0 is published.
+- User-visible: no.

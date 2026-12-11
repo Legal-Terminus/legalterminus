@@ -1,6 +1,6 @@
 import express from "express";
 import { buildSignInProfile } from "../services/signInProfile.js";
-import admin from "firebase-admin";
+import { getAuth } from "firebase-admin/auth";
 import { verifyToken, requireRole } from "../middleware/auth.middleware.js";
 import { getDb } from "../config/firebase.js";
 import { VALID_ROLES, canAssignRole, ACCOUNT_DELETION_ROLES } from "../config/roles.js";
@@ -247,7 +247,7 @@ router.post(
     try {
       await requestDeletion({
         db: getDb(),
-        auth: admin.auth(),
+        auth: getAuth(),
         uid: req.user.uid,
         reason: req.body.reason,
         log: req.log ?? logger,

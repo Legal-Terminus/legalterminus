@@ -1107,7 +1107,7 @@ The existing `verifyToken` middleware in `backend/src/middleware/auth.middleware
 
 ```js
 // Decodes: { uid, email, role, iat, exp, ... }
-const decoded = await admin.auth().verifyIdToken(token);
+const decoded = await getAuth().verifyIdToken(token); // getAuth from firebase-admin/auth
 req.user = decoded;
 ```
 
@@ -1910,8 +1910,8 @@ A temporary second deployment in the SAME project: Hosting site
 
 - **Database selection.** `FIRESTORE_DATABASE_ID` (backend) and
   `VITE_FIRESTORE_DATABASE_ID` (Portal, website) select a named database. Unset —
-  as in production — the default database is used. `admin.firestore()` cannot
-  select a named database; `getFirestore(app, id)` does.
+  as in production — the default database is used. `getFirestore(app)` returns the
+  default database; `getFirestore(app, id)` selects a named one.
 - **Accounts are shared with production**, and a role is a claim on the account.
   Test and real accounts are kept apart in BOTH directions, by address: a test
   account is one on the reserved `.test` domain.
@@ -2968,6 +2968,27 @@ or `docker manifest inspect`) and update both Dockerfiles together.
 Portal and Frontend set `"overrides": { "@grpc/grpc-js": "^1.14.7" }`. grpc-js is
 used only by Firestore's Node entry point; the browser bundles never contain it.
 Drop the override once a firebase release depends on a fixed grpc-js.
+
+**Major upgrades of 2026-12-07 (#422).** Backend `firebase-admin` 14 and the web
+`firebase` 13 (Portal, Frontend, MobileApp).
+- *firebase-admin 14 has no `admin.*` namespace.* The default export no longer has
+  `auth()`, `firestore()`, `storage()`, `credential` or `apps`. Backend code imports
+  from the modular entry points (`firebase-admin/app`, `/auth`, `/firestore`,
+  `/storage`); application code gets Auth from `getAuth()` in
+  `backend/src/config/firebase.js`, which no longer re-exports `admin`. It needs
+  Node 22+ (we run 26).
+- *firebase 13* changed only AI Logic, which we do not use; 13.4 loads Auth's external
+  scripts through a Trusted Types policy `firebase-js-sdk-policy`, which matters only
+  if a CSP ever adds `trusted-types` (none does).
+- *`@capacitor-firebase/authentication` 8.x declares `firebase ^12.6.0`* as an optional
+  peer. Portal and MobileApp override it to `$firebase`: the plugin's web layer, the
+  only part that uses the `firebase` package, never runs, because the Portal imports
+  the plugin only inside the native app and signs in with `skipNativeAuth: true`.
+  Remove the override when the plugin's 9.x (built for firebase 13) is adopted.
+- *Capacitor stays on 8* until `@capacitor-firebase/authentication` 9 is published:
+  under Capacitor 9's SwiftUI entry point the 8.x plugin never receives the sign-in
+  return URL on iOS, and 9.x drops CocoaPods, so the iOS project moves to SPM in the
+  same change. See the #422 notes in `epics.md`.
 
 ## CORS allowlist (2026-10-31)
 
