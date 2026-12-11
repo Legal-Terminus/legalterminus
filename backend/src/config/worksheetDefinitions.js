@@ -506,6 +506,9 @@ for (const s of COMPANY_SHEETS) {
   SHEETS[s.key] = {
     key: s.key, label: s.label, module: 'company', book: s.key, columns: s.fields.map((x) => ({ key: x.key })),
     serial: !!s.serial,
+    // LT #398 (9 Dec): a sheet with one row per period (TDS) gets the Return
+    // Period filter the GST sheets have — this period by default, older ones listed.
+    ...(s.periodDefault ? { frequency: s.periodDefault } : {}),
   };
 }
 

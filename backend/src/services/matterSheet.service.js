@@ -20,7 +20,7 @@
  * correction stays until the client or matter changes, and a change there shows.
  */
 
-import { filedOnDateOf } from './gstReturnSheet.service.js';
+import { filedOnDateOf, periodRank } from './gstReturnSheet.service.js';
 
 const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim()) || null;
 
@@ -133,6 +133,42 @@ export function carryForwardValues(fields, previous, next) {
     if (!f.carryForward) continue;
     const v = previous?.[f.key];
     if (v != null && v !== '' && (next?.[f.key] == null || next[f.key] === '')) out[f.key] = v;
+  }
+  return out;
+}
+
+/**
+ * LT #398 (9 Dec) — the row a NEW period's row copies the client's details
+ * from: the client's row for the latest period BEFORE `period` (a back period
+ * opened late must not copy from a later quarter). When periods cannot be
+ * ordered, the most recently created row, as before. Pure.
+ */
+export function latestEarlierRow(rows, period) {
+  const rank = periodRank(period);
+  if (rank != null) {
+    const earlier = (rows ?? [])
+      .map((r) => ({ r, k: periodRank(r?.values?.period) }))
+      .filter((x) => x.k != null && x.k < rank)
+      .sort((a, b) => b.k - a.k);
+    if (earlier.length) return earlier[0].r;
+    if ((rows ?? []).some((r) => periodRank(r?.values?.period) != null)) return null;
+  }
+  return [...(rows ?? [])].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0] ?? null;
+}
+
+/**
+ * LT #398 (9 Dec) — the columns of an edit to carry to the client's rows for
+ * later periods: those marked `carryForward`, except the row's key (TAN,
+ * Return Period), which says WHICH row it is. → { key: value | null }. Pure.
+ */
+export function carriedEdit(fields, recordKey, patch) {
+  const keys = new Set(recordKey ?? []);
+  const out = {};
+  for (const f of fields ?? []) {
+    if (f.carryForward && !keys.has(f.key) && Object.hasOwn(patch ?? {}, f.key)) {
+      const v = patch[f.key];
+      out[f.key] = v == null || v === '' ? null : v;
+    }
   }
   return out;
 }
