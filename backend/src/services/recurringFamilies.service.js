@@ -16,7 +16,8 @@
  * (`serviceCategories/{category}.services[key].recurring`):
  *   { frequency: 'monthly' | 'quarterly' | 'client',
  *     dueKeys: ['tds_return_q'],      // statutory calendar keys the email quotes
- *     filingStep: 5 | null,           // the task that takes the filing date
+ *     filingSteps: [{ step: 41, label: 'Challan' }, …],  // tasks that take a filing date (#400, 8 Dec)
+ *     (older settings: filingStep: 5 — read as one tag labelled "Filing")
  *     reminderDay: 5 | null,          // remind on this day if data is still pending
  *     templates?: { request?: {subject, body}, reminder?: {subject, body} } }
  * A client opts in per service: `users/{uid}.recurring[serviceKey] =
@@ -96,7 +97,7 @@ export function gstFamily(linked, settings = {}) {
     // LT #403: set on the GST service's Repeats card (only the reminder day is).
     reminderDay: Number.isInteger(settings.reminderDay) && settings.reminderDay >= 1 && settings.reminderDay <= 28 ? settings.reminderDay : null,
     dueKeys: [],
-    filingStep: null,
+    filingTags: [],
     // A matter of this family: opened by the GST sweep (its period names no
     // other family) or of a service linked to the GST sheet.
     isMatter: (task) => isGstReturnMatter(task, linked),
@@ -141,13 +142,35 @@ export function gstFamily(linked, settings = {}) {
   };
 }
 
+export const MAX_FILING_TAGS = 6;
+
+/**
+ * LT #400 (8 Dec) — the filing-date tags of a service's `recurring` setting:
+ * [{ step, label }], at most one per task, in the order saved. An older setting
+ * with one `filingStep` reads as one tag labelled "Filing". Pure.
+ */
+export function filingTagsOf(r) {
+  const list = Array.isArray(r?.filingSteps) ? r.filingSteps
+    : Number.isInteger(r?.filingStep) && r.filingStep > 0 ? [{ step: r.filingStep, label: 'Filing' }] : [];
+  const seen = new Set();
+  const out = [];
+  for (const t of list) {
+    const step = Number(t?.step);
+    if (!Number.isInteger(step) || step < 1 || seen.has(step)) continue;
+    seen.add(step);
+    out.push({ step, label: String(t?.label ?? '').trim().slice(0, 40) || 'Filing' });
+    if (out.length === MAX_FILING_TAGS) break;
+  }
+  return out;
+}
+
 /** A family from a catalog service's `recurring` setting (LT #398–#402). */
 export function catalogFamily(svc) {
   const r = svc.recurring ?? {};
   const key = svc.key;
   const name = svc.displayName || key;
   const frequency = ['monthly', 'quarterly', 'client'].includes(r.frequency) ? r.frequency : 'monthly';
-  const filingStep = Number.isInteger(r.filingStep) && r.filingStep > 0 ? r.filingStep : null;
+  const filingTags = filingTagsOf(r);
   const family = {
     id: key,
     label: name,
@@ -156,7 +179,7 @@ export function catalogFamily(svc) {
     frequency,
     reminderDay: Number.isInteger(r.reminderDay) && r.reminderDay >= 1 && r.reminderDay <= 28 ? r.reminderDay : null,
     dueKeys: Array.isArray(r.dueKeys) ? r.dueKeys.filter((k) => typeof k === 'string').slice(0, 4) : [],
-    filingStep,
+    filingTags,
     templates: r.templates ?? null,
     active: svc.active,
     isMatter: (task) => (task?.filingPeriod?.title ? task.filingPeriod.family === key : task?.serviceKey === key),
@@ -167,10 +190,10 @@ export function catalogFamily(svc) {
       if (FREQUENCIES.includes(task?.recurrence)) return task.recurrence;
       return family.subscriptionOf(client)?.frequency ?? 'monthly';
     },
-    filingSteps: (steps) => {
-      const step = filingStep ? (steps ?? []).find((s) => s.stepNumber === filingStep) : null;
-      return step ? [{ field: 'filing_date', form: 'Filing', step }] : [];
-    },
+    // #400 (8 Dec): one or more tasks, each with its own filing date and label.
+    filingSteps: (steps) => filingTags
+      .map((t) => ({ field: `filing_date_${t.step}`, form: t.label, step: (steps ?? []).find((s) => s.stepNumber === t.step) }))
+      .filter((x) => x.step),
     legacyFilingDates: false,
     periodFields: () => ({ family: key }),
     runId: (clientUid, period) => `${clientUid}__${key}__${period.key}`,
