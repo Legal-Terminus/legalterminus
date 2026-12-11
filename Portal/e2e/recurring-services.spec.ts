@@ -211,7 +211,7 @@ test('the TDS Sheet linked to the service: one row per quarter, filled from the 
   // A person types the TAN on Q2; the next quarter's row starts with it.
   const a = await admin();
   const tan = `TAN${String(Date.now()).slice(-7)}`;
-  const res = await a.patch(`/api/worksheets/sheets/tds/records/${q2!.id}`, { data: { values: { tan } } });
+  const res = await a.patch(`/api/worksheets/sheets/tds/records/${q2!.id}`, { data: { values: { tan, it_password: `IT-${RUN}` } } });
   expect(res.ok(), await res.text()).toBeTruthy();
   await a.dispose();
   const q3 = (await runPeriods(`${year + 1}-01-01`)).opened.filter((o) => o.family === KEY);
@@ -228,14 +228,25 @@ test('the TDS Sheet linked to the service: one row per quarter, filled from the 
   const b = await admin();
   let r = await b.patch(`/api/worksheets/sheets/tds/records/${q2!.id}`, { data: { values: { user_id: `U-${RUN}`, traces_password: `TP-${RUN}` } } });
   expect(r.ok(), await r.text()).toBeTruthy();
+  // The passwords are sealed (LT #398, 12 Dec): listed only as "set", read through reveal.
+  const reveal = async (id: string, f: string) => {
+    const x = await b.post(`/api/worksheets/sheets/tds/records/${id}/secrets/${f}/reveal`);
+    return x.ok() ? ((await x.json()) as { value: string; loginUrl: string | null }) : null;
+  };
   let now3 = (await listWorksheet('admin', 'tds')).find((x) => x.id === row3!.id);
   expect(now3?.values.user_id).toBe(`U-${RUN}`);
-  expect(now3?.values.traces_password).toBe(`TP-${RUN}`);
+  expect(now3?.values.traces_password).toBeUndefined();
+  expect((now3 as unknown as { secretsSet?: Record<string, boolean> })?.secretsSet?.traces_password).toBe(true);
+  const revealed = await reveal(row3!.id, 'traces_password');
+  expect(revealed?.value).toBe(`TP-${RUN}`);
+  expect(revealed?.loginUrl).toBeNull(); // only the GST password opens a portal
   expect(now3?.values.period).toBe(`Q3 ${fy(year)}`);
+  // The IT password typed on Q2 before Q3 opened came across sealed.
+  expect((await reveal(row3!.id, 'it_password'))?.value).toBe(`IT-${RUN}`);
   r = await b.patch(`/api/worksheets/sheets/tds/records/${q2!.id}`, { data: { values: { traces_password: '' } } });
   expect(r.ok(), await r.text()).toBeTruthy();
   now3 = (await listWorksheet('admin', 'tds')).find((x) => x.id === row3!.id);
-  expect(now3?.values.traces_password ?? null).toBeNull();
+  expect(await reveal(row3!.id, 'traces_password')).toBeNull();
   expect(now3?.values.user_id).toBe(`U-${RUN}`);
   // Q1 is earlier: untouched.
   expect((await listWorksheet('admin', 'tds')).find((x) => x.id === q1!.id)?.values.user_id ?? null).not.toBe(`U-${RUN}`);

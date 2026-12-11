@@ -25,6 +25,7 @@ import { gstReturnServiceKeys } from './gstMatterTags.service.js';
 import { carriedEdit, carryForwardValues, deriveMatterRow, latestEarlierRow, derivedFieldsOf, mergeMatterRow, sheetForMatter } from './matterSheet.service.js';
 import { familyOfTask, recurringFamilies } from './recurringFamilies.service.js';
 import { periodObjectOf, periodRank } from './gstReturnSheet.service.js';
+import { sealSecret, secretFieldsOf, secretWrites } from './worksheetSecrets.service.js';
 
 const RECORDS = 'worksheetRecords';
 const MAX_MATTERS = 1000;
@@ -135,6 +136,11 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
         const prev = await db.collection(RECORDS).where('book', '==', bookKey).where('sourceClientUid', '==', p.task.clientUid).get();
         const latest = latestEarlierRow(prev.docs.map((x) => x.data()), p.merge.values.period);
         if (latest) Object.assign(p.merge.values, carryForwardValues(fields, latest.values, p.merge.values));
+        // A sealed password (TDS, LT #398) is copied as it is stored.
+        const carriedSecrets = Object.fromEntries(secretFieldsOf(bookKey)
+          .filter((f) => fields.find((fd) => fd.key === f)?.carryForward && latest?.secrets?.[f])
+          .map((f) => [f, latest.secrets[f]]));
+        if (Object.keys(carriedSecrets).length) p.secrets = carriedSecrets;
       }
       p.key = sheetRecordKey(p.sheet, p.merge.values);
     }
@@ -155,9 +161,13 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
     let ops = 0;
     for (const p of plans) {
       if (!p.row) {
-        const values = Object.fromEntries(Object.entries(p.merge.values).filter(([, v]) => v != null));
+        // A password still in plain `values` (copied from an older row) is sealed on the way in.
+        const sealed = secretWrites(bookKey, { values: Object.fromEntries(Object.entries(p.merge.values).filter(([, v]) => v != null)) });
+        const values = sealed.values;
+        const secrets = { ...(p.secrets ?? {}), ...sealed.secrets };
         batch.set(db.collection(RECORDS).doc(), {
           module: BOOKS[bookKey].module, book: bookKey, sheets: [p.sheet.key], values, derived: p.merge.derived,
+          ...(Object.keys(secrets).length ? { secrets } : {}),
           recordKey: p.key ?? null, sourceMatterId: p.task.id, sourceClientUid: p.task.clientUid ?? null,
           images: {}, reminderDue: null, remindersSent: {},
           createdAt: p.task.createdAt ?? nowIso, createdBy: ACTOR, updatedAt: nowIso, updatedBy: ACTOR, source: 'matter',
@@ -193,12 +203,19 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
  * cleared is cleared there too. The client is the row's `sourceClientUid`,
  * else its TAN. Returns the number of rows updated; never throws.
  */
-export async function carryForwardSheetEdit(db, bookKey, fields, recordId, patch) {
+export async function carryForwardSheetEdit(db, bookKey, fields, recordId, patch, { secrets = {}, cleared = [] } = {}) {
   try {
     const book = BOOKS[bookKey];
     if (!book) return 0;
     const changed = carriedEdit(fields, book.recordKey, patch);
-    if (!Object.keys(changed).length) return 0;
+    // Passwords (secret columns, split out before `patch`): a new one is sealed
+    // for each later row; one cleared is removed there too.
+    const carriesSecret = (f) => fields.find((fd) => fd.key === f)?.carryForward;
+    const secretChanges = {
+      ...Object.fromEntries(Object.entries(secrets).filter(([f]) => carriesSecret(f)).map(([f, v]) => [f, v])),
+      ...Object.fromEntries(cleared.filter(carriesSecret).map((f) => [f, null])),
+    };
+    if (!Object.keys(changed).length && !Object.keys(secretChanges).length) return 0;
     const snap = await db.collection(RECORDS).doc(recordId).get();
     if (!snap.exists) return 0;
     const row = snap.data();
@@ -215,10 +232,14 @@ export async function carryForwardSheetEdit(db, bookKey, fields, recordId, patch
     for (const d of later) {
       const update = { updatedAt: now, updatedBy: 'system:sheet-carry-forward' };
       for (const [f, v] of Object.entries(changed)) update[`values.${f}`] = v == null ? FieldValue.delete() : v;
+      for (const [f, v] of Object.entries(secretChanges)) {
+        update[`secrets.${f}`] = v == null ? FieldValue.delete() : sealSecret(v);
+        update[`values.${f}`] = FieldValue.delete();
+      }
       batch.update(d.ref, update);
     }
     await batch.commit();
-    logger.info({ book: bookKey, recordId, rows: later.length, fields: Object.keys(changed) }, 'LT #398 carried client details to later periods');
+    logger.info({ book: bookKey, recordId, rows: later.length, fields: Object.keys(changed), passwords: Object.keys(secretChanges) }, 'LT #398 carried client details to later periods');
     return later.length;
   } catch (err) {
     logger.warn({ err, recordId }, 'LT #398 could not carry client details to later periods');

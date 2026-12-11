@@ -149,7 +149,7 @@ export const deleteWorksheetImage = (sheet: string, id: string, field: string) =
 
 /** #279: one row's secret (GST portal password), for staff only. */
 export const revealWorksheetSecret = (sheet: string, id: string, field: string) =>
-  apiFetch<{ value: string; userId: string | null; loginUrl: string }>(
+  apiFetch<{ value: string; userId: string | null; loginUrl: string | null }>(
     `${sheetPath(sheet)}/records/${encodeURIComponent(id)}/secrets/${encodeURIComponent(field)}/reveal`,
     { method: 'POST' },
   );

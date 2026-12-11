@@ -361,7 +361,7 @@ export async function updateRecord(req, res) {
     }
     // LT #398 (9 Dec): the same for a per-period company sheet (TDS): the client's
     // user id, passwords … changed on one quarter's row reach its later quarters.
-    if (BOOKS[sheet.book]?.periodDefault) await carryForwardSheetEdit(db, sheet.book, fields, ref.id, patch);
+    if (BOOKS[sheet.book]?.periodDefault) await carryForwardSheetEdit(db, sheet.book, fields, ref.id, patch, { secrets: split.secrets, cleared: split.cleared });
     const saved = await ref.get();
     const data = serialize(saved, fields);
     res.json({ ...data, matters: await matterLabels(db, fields, [data]) });
@@ -535,7 +535,9 @@ export async function revealSecret(req, res) {
       await rec.ref.update({ [`secrets.${field}`]: sealSecret(value), [`values.${field}`]: FieldValue.delete() });
     }
     res.set('Cache-Control', 'no-store');
-    res.json({ value, userId: rec.data.values?.gst_user_id ?? null, loginUrl: GST_PORTAL_LOGIN_URL });
+    // The GST password opens the GST portal's login; another sheet's (TDS, LT #398) is only copied.
+    const gst = sheet.book === 'gst_return';
+    res.json({ value, userId: gst ? rec.data.values?.gst_user_id ?? null : null, loginUrl: gst ? GST_PORTAL_LOGIN_URL : null });
   } catch (err) { sendKnown(res, err, 'revealSecret failed'); }
 }
 
