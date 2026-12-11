@@ -8648,7 +8648,7 @@ dependencies). One commit per item on `chore/maintenance-2026-12-06`.
   (manifest bundled); Android `assembleDebug`. `docs/releases/SYNC.md` gets its row with the
   release that carries these. User-visible: no.
 
-### Filing date on a final task; Content-Security-Policy report-only (2026-12-07, #400, #423) 🔄 In review
+### Filing date on a final task; Content-Security-Policy report-only (2026-12-07, #400, #423) ✅ Released v1.6.0-lt.36
 
 Branch `fix/400-423-filing-date-csp`.
 - **#400 — filing date mandatory on TDS / EPF / ESI:** the firm asked for GST's rule (the filing task
@@ -8674,7 +8674,7 @@ Branch `fix/400-423-filing-date-csp`.
   covers them; enforcing is a later change (QA first). `'unsafe-inline'` stays for scripts while GTM and the
   Meta pixel are inline. User-visible: #400 yes (Repeats card option); #423 no.
 
-### TDS Sheet carry-forward and period filter; several filing dates per service (2026-12-12, #398, #400) 🔄 In review
+### TDS Sheet carry-forward and period filter; several filing dates per service (2026-12-12, #398, #400) ✅ Released v1.6.0-lt.37
 
 The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-sheet-filing-tags`.
 - **#400 — several filing dates per service:** a service's Repeats setting holds `filingSteps: [{ step,
@@ -8704,7 +8704,7 @@ The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-s
   on their first reveal or edit. The Excel download no longer carries these two columns (as GST).
 
 
-### Major dependency upgrades: firebase-admin 14, firebase 13; Capacitor 9 held (2026-12-07, #422) 🔄 In review
+### Major dependency upgrades: firebase-admin 14, firebase 13; Capacitor 9 held (2026-12-07, #422) ✅ firebase parts released v1.6.0-lt.37; Capacitor 9 open
 
 Branch `chore/422-major-upgrades`. Design notes: `architecture.md`, "Dependency sources and the
 Node.js pin", paragraph "Major upgrades of 2026-12-07".
