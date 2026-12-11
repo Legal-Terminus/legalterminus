@@ -3687,6 +3687,16 @@ materialised step, including an authored `final` one ("Filing of TDS Return"); o
 (`isSyntheticFinalStep`) is excluded from the Repeats card's list. The FILING_DATE_REQUIRED gate runs on the
 active step for `COMPLETE_STEP`, which is how an authored final step is completed.
 
+**Several filing dates per service (#400, 2026-12-12).** `recurring.filingSteps: [{ step, label }]` (≤ 6, one
+per task) replaces `recurring.filingStep`, which is read as `[{ step, label: 'Filing' }]` until the service is
+saved again (the save drops it). A catalog family's `filingSteps(steps)` returns one `{ form: label, step }`
+per tag; everything downstream (gate, Add Filing Date, tags, sheet `step_filing_date:N`) was already per task.
+
+**Per-period company sheets (#398, 2026-12-12).** A company sheet with `periodDefault` (TDS) exposes
+`frequency`, so it gets the Return Period filter. An edit to its `carryForward` columns is copied to the same
+client's later-period rows (`carryForwardSheetEdit`, client = `sourceClientUid`, else TAN; key columns never
+copied), and a new period's row is seeded from the latest earlier period (`latestEarlierRow`).
+
 ## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
 
 **Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday

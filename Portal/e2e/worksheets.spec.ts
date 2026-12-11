@@ -202,6 +202,17 @@ test('#280 the TDS Sheet has the firm\'s columns in the firm\'s order, starting 
   }
 });
 
+test('LT #398 the TDS Sheet filters by Return Period: this quarter by default, older quarters listed', async ({ managerPage }) => {
+  await openSheet(managerPage, 'TDS Sheet');
+  const period = managerPage.getByLabel('Return period', { exact: true });
+  await expect(period).toHaveValue(/^Q[1-4] \d{4}-\d{2}$/, { timeout: 20_000 });
+  const options = await period.locator('option').allInnerTexts();
+  expect(options[0]).toBe('All periods');
+  expect(options.slice(1, 5).every((t) => /^Q[1-4] \d{2}-\d{2} \(/.test(t))).toBeTruthy();
+  await period.selectOption('');
+  await expect(period).toHaveValue('');
+});
+
 /** #280: the first active person the TDS "Assigned to" column lists (staff of the portal, by name). */
 const firstStaff = () => tdsSnapshot.columns.find((c) => c.key === 'assigned_to')?.choices?.find((c) => c.active);
 

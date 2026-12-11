@@ -88,9 +88,11 @@ test('an admin sets a service to repeat on its Repeats card', async ({ adminPage
   await adminPage.goto(`services/${KEY}`);
   await expect(adminPage.getByText('Repeats', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
   await expect(adminPage.getByLabel('Repeats')).toHaveValue('quarterly');
-  await expect(adminPage.getByLabel('Filing date recorded at')).toHaveValue('2');
+  // LT #400: the setting saved as one `filingStep` reads as one filing date named "Filing".
+  await expect(adminPage.getByLabel('Filing date 1 task')).toHaveValue('2');
+  await expect(adminPage.getByLabel('Filing date 1 name')).toHaveValue('Filing');
   // LT #400: the authored last task (a final step) can take the filing date.
-  const filingOptions = await adminPage.getByLabel('Filing date recorded at').locator('option').allTextContents();
+  const filingOptions = await adminPage.getByLabel('Filing date 1 task').locator('option').allTextContents();
   expect(filingOptions).toContain('Update the TDS register');
   await expect(adminPage.getByLabel('Remind the client on day')).toHaveValue('5');
   // Its two emails are editable with the others.
@@ -99,6 +101,32 @@ test('an admin sets a service to repeat on its Repeats card', async ({ adminPage
   await a.dispose();
   expect(defs[`recurring__${KEY}__request`]?.label).toContain(NAME);
   expect(defs[`recurring__${KEY}__reminder`]?.label).toContain(NAME);
+});
+
+test('#400 (8 Dec): an admin adds a second filing date, on another task, with its own name', async ({ adminPage }) => {
+  await adminPage.goto(`services/${KEY}`);
+  await expect(adminPage.getByLabel('Filing date 1 task')).toHaveValue('2', { timeout: 30_000 });
+  await adminPage.getByLabel('Filing date 1 name').fill('Return');
+  await adminPage.getByRole('button', { name: 'Add a filing date' }).click();
+  // A task already used is not offered again.
+  const second = adminPage.getByLabel('Filing date 2 task');
+  expect(await second.locator('option').allTextContents()).not.toContain('Return filed');
+  await second.selectOption({ label: 'Update the TDS register' });
+  await adminPage.getByLabel('Filing date 2 name').fill('Register');
+  await adminPage.getByTestId('repeats-filing-dates').locator('xpath=ancestor::div[contains(@class,"space-y-4")][1]')
+    .getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(adminPage.getByText('Saved. Clients you switch on').first()).toBeVisible({ timeout: 20_000 });
+  const a = await admin();
+  try {
+    const { services } = await (await a.get('/api/service-config/recurring')).json() as { services: { id: string; filingSteps: { step: number; label: string }[] }[] };
+    expect(services.find((x) => x.id === KEY)?.filingSteps).toEqual([{ step: 2, label: 'Return' }, { step: 3, label: 'Register' }]);
+    // Two filing dates on one task are refused.
+    const bad = await a.put(`/api/service-config/${CATEGORY}/${KEY}/recurring`, { data: { frequency: 'quarterly', filingSteps: [{ step: 2, label: 'A' }, { step: 2, label: 'B' }] } });
+    expect(bad.status()).toBe(400);
+    // Back to one, as the later tests expect.
+    const res = await a.put(`/api/service-config/${CATEGORY}/${KEY}/recurring`, { data: { frequency: 'quarterly', filingStep: 2, reminderDay: 5, dueKeys: ['tds_payment'] } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  } finally { await a.dispose(); }
 });
 
 test('a client switched on gets one matter per quarter; the first waits for approval, the next opens approved', async () => {
@@ -194,6 +222,24 @@ test('the TDS Sheet linked to the service: one row per quarter, filled from the 
   await expect(async () => { row3 = await rowOf('Q3'); expect(row3).toBeTruthy(); }).toPass({ timeout: 30_000 });
   expect(row3!.values.period).toBe(`Q3 ${fy(year)}`);
   expect(row3!.values.tan).toBe(tan);
+
+  // LT #398 (9 Dec): a later change to the client's details on Q2 reaches Q3;
+  // a password cleared on Q2 is cleared on Q3 too. Return Period never moves.
+  const b = await admin();
+  let r = await b.patch(`/api/worksheets/sheets/tds/records/${q2!.id}`, { data: { values: { user_id: `U-${RUN}`, traces_password: `TP-${RUN}` } } });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  let now3 = (await listWorksheet('admin', 'tds')).find((x) => x.id === row3!.id);
+  expect(now3?.values.user_id).toBe(`U-${RUN}`);
+  expect(now3?.values.traces_password).toBe(`TP-${RUN}`);
+  expect(now3?.values.period).toBe(`Q3 ${fy(year)}`);
+  r = await b.patch(`/api/worksheets/sheets/tds/records/${q2!.id}`, { data: { values: { traces_password: '' } } });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  now3 = (await listWorksheet('admin', 'tds')).find((x) => x.id === row3!.id);
+  expect(now3?.values.traces_password ?? null).toBeNull();
+  expect(now3?.values.user_id).toBe(`U-${RUN}`);
+  // Q1 is earlier: untouched.
+  expect((await listWorksheet('admin', 'tds')).find((x) => x.id === q1!.id)?.values.user_id ?? null).not.toBe(`U-${RUN}`);
+  await b.dispose();
 });
 
 test('stop on the matter switches the client off for this service only', async () => {

@@ -18,7 +18,7 @@ import { logger } from "../config/logger.js";
 import { verifyToken, requireRole } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import { serviceUpdateSchema, serviceCreateSchema, serviceCategoryCreateSchema, serviceRecurringSchema } from '../schemas/content.schema.js';
-import { invalidateRecurringServices, recurringFamilies } from '../services/recurringFamilies.service.js';
+import { filingTagsOf, invalidateRecurringServices, recurringFamilies } from '../services/recurringFamilies.service.js';
 import { invalidateEmailTemplates } from '../services/emailTemplates.service.js';
 
 const router = express.Router();
@@ -103,7 +103,7 @@ router.get(
 /**
  * GET /api/service-config/recurring  (staff-only) — LT #398–#403
  *   The services that repeat per period, GST first: { services: [{ id, label,
- *   serviceKeys, frequency, filingStep, reminderDay, dueKeys }] }. Create matter,
+ *   serviceKeys, frequency, filingSteps, reminderDay, dueKeys }] }. Create matter,
  *   the client form and the matter page read it.
  */
 router.get(
@@ -116,7 +116,7 @@ router.get(
       res.json({
         services: families.filter((f) => f.active !== false).map((f) => ({
           id: f.id, label: f.label, serviceKeys: f.serviceKeys, frequency: f.frequency,
-          filingStep: f.filingStep, reminderDay: f.reminderDay, dueKeys: f.dueKeys,
+          filingSteps: f.filingTags, reminderDay: f.reminderDay, dueKeys: f.dueKeys,
         })),
       });
     } catch (err) {
@@ -148,13 +148,17 @@ router.put(
       if (!snap.exists || !snap.data()?.services?.[key]) {
         return res.status(404).json({ error: 'Service not found.' });
       }
-      const { frequency, filingStep = null, reminderDay = null, dueKeys = [] } = req.body;
-      const previous = snap.data().services[key].recurring ?? {};
+      const { frequency, filingStep = null, filingSteps, reminderDay = null, dueKeys = [] } = req.body;
+      // LT #400 (8 Dec): the tags are the one source; an older Portal's single
+      // `filingStep` is saved as one tag, and the old field is dropped.
+      const previous = { ...(snap.data().services[key].recurring ?? {}) };
+      delete previous.filingStep;
+      const tags = filingTagsOf({ filingSteps: filingSteps ?? (filingStep ? [{ step: filingStep, label: 'Filing' }] : []) });
       const stamp = { updatedAt: new Date().toISOString(), updatedBy: req.user.uid };
       // GST repeats by each client's GST setting: only its reminder day (LT #403) is set here.
       const recurring = isGst
         ? (reminderDay ? { reminderDay, ...stamp } : null)
-        : frequency ? { ...previous, frequency, filingStep, reminderDay, dueKeys, ...stamp } : null;
+        : frequency ? { ...previous, frequency, filingSteps: tags, reminderDay, dueKeys, ...stamp } : null;
       await ref.update({ [`services.${key}.recurring`]: recurring });
       invalidateServiceConfigCache();
       invalidateRecurringServices();

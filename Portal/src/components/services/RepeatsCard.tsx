@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Repeat } from 'lucide-react';
+import { Loader2, Plus, Repeat, Trash2 } from 'lucide-react';
 import CollapsibleSection from '../common/CollapsibleSection';
 import { useToast } from '../common/toastContext';
 import { useAuthStore } from '../../store/authStore';
@@ -13,6 +13,15 @@ import type { WorkflowStepDef } from '../../api/workflowDefinitions';
 import { isSyntheticFinalStep } from '@shared/workflows/definitionSchema.js';
 
 type Frequency = ServiceRecurring['frequency'] | '';
+/** A filing-date row being edited: the task (as the select's value) and its name. */
+type TagDraft = { step: string; label: string };
+const MAX_TAGS = 6;
+
+/** The saved tags; an older single `filingStep` reads as one tag named "Filing". */
+function savedTags(r: ServiceRecurring | null): TagDraft[] {
+  if (r?.filingSteps?.length) return r.filingSteps.map((t) => ({ step: String(t.step), label: t.label }));
+  return r?.filingStep ? [{ step: String(r.filingStep), label: 'Filing' }] : [];
+}
 
 /**
  * LT #398–#403 — "Repeats": make a service open one matter per period for the
@@ -43,7 +52,8 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
 
   const saved = service.recurring ?? null;
   const [frequency, setFrequency] = useState<Frequency>(saved?.frequency ?? '');
-  const [filingStep, setFilingStep] = useState<string>(saved?.filingStep ? String(saved.filingStep) : '');
+  // LT #400 (8 Dec): one or more tasks that take a filing date, each with its own name.
+  const [tags, setTags] = useState<TagDraft[]>(() => savedTags(saved));
   const [dueKey, setDueKey] = useState<string>(saved?.dueKeys?.[0] ?? '');
   const [reminderDay, setReminderDay] = useState<string>(saved?.reminderDay ? String(saved.reminderDay) : '');
   // The parent remounts this card (its `key`) when the saved setting changes.
@@ -54,7 +64,7 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
   const save = useMutation({
     mutationFn: () => saveServiceRecurring(service.categoryId, service.key, isGst ? { frequency: null, reminderDay: dayNumber } : frequency ? {
       frequency,
-      filingStep: filingStep ? Number(filingStep) : null,
+      filingSteps: tags.filter((t) => t.step).map((t) => ({ step: Number(t.step), label: t.label.trim() || 'Filing' })),
       reminderDay: dayNumber,
       dueKeys: dueKey ? [dueKey] : [],
     } : { frequency: null }),
@@ -121,14 +131,49 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
             </label>
             {frequency && (
               <>
-                <label className="block text-sm">
-                  <span className="font-medium text-ink-soft">Filing date recorded at</span>
-                  <select aria-label="Filing date recorded at" value={filingStep} disabled={!canEdit} onChange={(e) => setFilingStep(e.target.value)} className="input-field mt-1 w-full min-h-11">
-                    <option value="">No filing date</option>
-                    {workSteps.map((s) => <option key={s.stepNumber} value={s.stepNumber}>{s.title}</option>)}
-                  </select>
-                  <span className="mt-1 block text-xs text-ink-faint">This task cannot be completed until its filing date is entered.</span>
-                </label>
+                <fieldset className="sm:col-span-2 space-y-2" data-testid="repeats-filing-dates">
+                  <legend className="text-sm font-medium text-ink-soft">Filing dates</legend>
+                  <p className="text-xs text-ink-faint">
+                    Each task listed cannot be completed until its date is entered. The name is shown on the matter, e.g. &quot;Challan filed on&quot;.
+                  </p>
+                  {tags.length === 0 && <p className="text-sm text-ink-muted">No filing date.</p>}
+                  {tags.map((t, i) => {
+                    const usedElsewhere = new Set(tags.filter((_, j) => j !== i).map((x) => x.step));
+                    return (
+                      <div key={i} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <select
+                          aria-label={`Filing date ${i + 1} task`} value={t.step} disabled={!canEdit}
+                          onChange={(e) => setTags(tags.map((x, j) => (j === i ? { ...x, step: e.target.value } : x)))}
+                          className="input-field w-full min-h-11 sm:flex-1"
+                        >
+                          <option value="">Choose a task</option>
+                          {workSteps.filter((st) => !usedElsewhere.has(String(st.stepNumber))).map((st) => (
+                            <option key={st.stepNumber} value={st.stepNumber}>{st.title}</option>
+                          ))}
+                        </select>
+                        <input
+                          aria-label={`Filing date ${i + 1} name`} value={t.label} disabled={!canEdit} maxLength={40}
+                          onChange={(e) => setTags(tags.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
+                          placeholder="Name, e.g. Challan" className="input-field w-full min-h-11 sm:w-48"
+                        />
+                        {canEdit && (
+                          <button
+                            type="button" aria-label={`Remove filing date ${i + 1}`} title="Remove"
+                            onClick={() => setTags(tags.filter((_, j) => j !== i))}
+                            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-surface-soft hover:text-ink"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {canEdit && tags.length < Math.min(MAX_TAGS, workSteps.length) && (
+                    <button type="button" onClick={() => setTags([...tags, { step: '', label: '' }])} className="btn-secondary inline-flex min-h-11 items-center gap-2">
+                      <Plus className="w-4 h-4" aria-hidden="true" /> Add a filing date
+                    </button>
+                  )}
+                </fieldset>
                 <label className="block text-sm">
                   <span className="font-medium text-ink-soft">Due date</span>
                   <select aria-label="Due date" value={dueKey} disabled={!canEdit} onChange={(e) => setDueKey(e.target.value)} className="input-field mt-1 w-full min-h-11">

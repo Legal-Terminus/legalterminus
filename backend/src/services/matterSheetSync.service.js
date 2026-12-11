@@ -22,9 +22,9 @@ import { logger } from '../config/logger.js';
 import { BOOKS, SHEETS } from '../config/worksheetDefinitions.js';
 import { bookFields, resolveSheet, sheetRecordKey } from './worksheetEngine.service.js';
 import { gstReturnServiceKeys } from './gstMatterTags.service.js';
-import { carryForwardValues, deriveMatterRow, derivedFieldsOf, mergeMatterRow, sheetForMatter } from './matterSheet.service.js';
+import { carriedEdit, carryForwardValues, deriveMatterRow, latestEarlierRow, derivedFieldsOf, mergeMatterRow, sheetForMatter } from './matterSheet.service.js';
 import { familyOfTask, recurringFamilies } from './recurringFamilies.service.js';
-import { periodObjectOf } from './gstReturnSheet.service.js';
+import { periodObjectOf, periodRank } from './gstReturnSheet.service.js';
 
 const RECORDS = 'worksheetRecords';
 const MAX_MATTERS = 1000;
@@ -133,7 +133,7 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
       // row — before its key is made, since the TAN is part of it.
       if (carries && !p.row && p.task.clientUid) {
         const prev = await db.collection(RECORDS).where('book', '==', bookKey).where('sourceClientUid', '==', p.task.clientUid).get();
-        const latest = prev.docs.map((x) => x.data()).sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
+        const latest = latestEarlierRow(prev.docs.map((x) => x.data()), p.merge.values.period);
         if (latest) Object.assign(p.merge.values, carryForwardValues(fields, latest.values, p.merge.values));
       }
       p.key = sheetRecordKey(p.sheet, p.merge.values);
@@ -183,5 +183,45 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
     return totals;
   } finally {
     await stateRef.set({ lockedAtMs: null, lastRunAtMs: Date.now() }, { merge: true });
+  }
+}
+
+/**
+ * LT #398 (9 Dec) — an edit to a client's details (TDS user id, passwords …,
+ * the columns marked `carryForward`) on one period's row is carried to the
+ * client's rows for LATER periods, as the GST sheet does (#387). A value
+ * cleared is cleared there too. The client is the row's `sourceClientUid`,
+ * else its TAN. Returns the number of rows updated; never throws.
+ */
+export async function carryForwardSheetEdit(db, bookKey, fields, recordId, patch) {
+  try {
+    const book = BOOKS[bookKey];
+    if (!book) return 0;
+    const changed = carriedEdit(fields, book.recordKey, patch);
+    if (!Object.keys(changed).length) return 0;
+    const snap = await db.collection(RECORDS).doc(recordId).get();
+    if (!snap.exists) return 0;
+    const row = snap.data();
+    const rank = periodRank(row.values?.period);
+    if (rank == null) return 0;
+    let q = db.collection(RECORDS).where('book', '==', bookKey);
+    if (row.sourceClientUid) q = q.where('sourceClientUid', '==', row.sourceClientUid);
+    else if (row.values?.tan) q = q.where('values.tan', '==', row.values.tan);
+    else return 0;
+    const later = (await q.get()).docs.filter((d) => d.id !== recordId && (periodRank(d.data().values?.period) ?? -1) > rank);
+    if (!later.length) return 0;
+    const now = new Date().toISOString();
+    const batch = db.batch();
+    for (const d of later) {
+      const update = { updatedAt: now, updatedBy: 'system:sheet-carry-forward' };
+      for (const [f, v] of Object.entries(changed)) update[`values.${f}`] = v == null ? FieldValue.delete() : v;
+      batch.update(d.ref, update);
+    }
+    await batch.commit();
+    logger.info({ book: bookKey, recordId, rows: later.length, fields: Object.keys(changed) }, 'LT #398 carried client details to later periods');
+    return later.length;
+  } catch (err) {
+    logger.warn({ err, recordId }, 'LT #398 could not carry client details to later periods');
+    return 0;
   }
 }

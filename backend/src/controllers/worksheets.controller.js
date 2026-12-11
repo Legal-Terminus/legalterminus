@@ -10,7 +10,7 @@ import {
 import { loadWorksheetStaff } from '../services/worksheetStaff.service.js';
 import { runWorksheetReminderSweep } from '../services/worksheetReminders.service.js';
 import { syncSheetFromMatters, waitForSheetSync, carryForwardEdit } from '../services/gstReturnSheetSync.service.js';
-import { syncBookFromMatters, syncsFromMatters } from '../services/matterSheetSync.service.js';
+import { syncBookFromMatters, syncsFromMatters, carryForwardSheetEdit } from '../services/matterSheetSync.service.js';
 import { CARRY_FIELDS, CARRY_SECRET } from '../services/gstReturnSheet.service.js';
 import { invalidateGstReturnServiceKeys } from '../services/gstMatterTags.service.js';
 import { matterOwnedDateFields, matterIdentityOf, checkMatterLink } from '../services/gstReturnSheet.service.js';
@@ -359,6 +359,9 @@ export async function updateRecord(req, res) {
         : split.cleared.includes(CARRY_SECRET) ? '' : undefined;
       await carryForwardEdit(db, sheet.book, ref.id, { values, secret });
     }
+    // LT #398 (9 Dec): the same for a per-period company sheet (TDS): the client's
+    // user id, passwords … changed on one quarter's row reach its later quarters.
+    if (BOOKS[sheet.book]?.periodDefault) await carryForwardSheetEdit(db, sheet.book, fields, ref.id, patch);
     const saved = await ref.get();
     const data = serialize(saved, fields);
     res.json({ ...data, matters: await matterLabels(db, fields, [data]) });

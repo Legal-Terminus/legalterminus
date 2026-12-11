@@ -183,7 +183,14 @@ export const leadUpdateSchema = z.object({
 // switches repeating off. Templates are edited under Settings → Email templates.
 export const serviceRecurringSchema = z.object({
   frequency: z.enum(['monthly', 'quarterly', 'client']).nullable(),
-  filingStep: z.number().int().min(1).max(500).nullable().optional(),
+  filingStep: z.number().int().min(1).max(500).nullable().optional(), // older Portal: one tag
+  // LT #400 (8 Dec): several filing-date tags, one per task.
+  filingSteps: z.array(z.object({
+    step: z.number().int().min(1).max(500),
+    label: z.string().trim().min(1, 'Name each filing date.').max(40),
+  }).strict()).max(6, 'At most 6 filing dates.')
+    .refine((a) => new Set(a.map((t) => t.step)).size === a.length, 'Each task can have only one filing date.')
+    .optional(),
   reminderDay: z.number().int().min(1).max(28).nullable().optional(),
   dueKeys: z.array(z.string().trim().regex(/^[a-z0-9_]{1,40}$/)).max(4).optional(),
 }).strict();

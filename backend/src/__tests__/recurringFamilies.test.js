@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  catalogFamily, familyOfTask, gstFamily, isRecurringTask, requestTemplateKey, subscriptionOf,
+  catalogFamily, familyOfTask, gstFamily, isRecurringTask, requestTemplateKey, subscriptionOf, filingTagsOf,
 } from '../services/recurringFamilies.service.js';
 import { firstEmailOf } from '../services/recurringMatters.service.js';
 import { runId as gstScheduleRunId } from '../services/gstSchedule.service.js';
@@ -95,4 +95,20 @@ test('the filing task: GST finds GSTR-1 / GSTR-3B by title; another service uses
   assert.deepEqual(gst.filingSteps(steps).map((f) => [f.form, f.step.stepNumber]), [['GSTR-1', 5], ['GSTR-3B', 10]]);
   assert.deepEqual(tds.filingSteps(steps).map((f) => [f.form, f.step.stepNumber]), [['Filing', 5]]);
   assert.deepEqual(catalogFamily({ key: 'k', recurring: { frequency: 'monthly' } }).filingSteps(steps), []);
+});
+
+test('#400 (8 Dec): several filing-date tags on one service, each on its own task', () => {
+  const steps = [
+    { stepNumber: 45, title: 'Monthly Data Request' },
+    { stepNumber: 41, title: 'Challan Generation & Sharing' },
+    { stepNumber: 44, title: 'Acknowledgement Sharing', type: 'final' },
+  ];
+  const epf = catalogFamily({ key: 'epf', recurring: { frequency: 'monthly', filingSteps: [{ step: 41, label: 'Challan' }, { step: 44, label: 'Acknowledgement' }] } });
+  assert.deepEqual(epf.filingSteps(steps).map((f) => [f.form, f.step.stepNumber]), [['Challan', 41], ['Acknowledgement', 44]]);
+  // A task the workflow no longer has is skipped; duplicates and blanks are cleaned.
+  assert.deepEqual(filingTagsOf({ filingSteps: [{ step: 41, label: ' ' }, { step: 41, label: 'Again' }, { step: 'x' }] }), [{ step: 41, label: 'Filing' }]);
+  assert.deepEqual(catalogFamily({ key: 'e', recurring: { frequency: 'monthly', filingSteps: [{ step: 99, label: 'Gone' }] } }).filingSteps(steps), []);
+  // The list wins over an older single filingStep.
+  assert.deepEqual(filingTagsOf({ filingStep: 5, filingSteps: [{ step: 44, label: 'Ack' }] }), [{ step: 44, label: 'Ack' }]);
+  assert.deepEqual(filingTagsOf({ filingStep: 5 }), [{ step: 5, label: 'Filing' }]);
 });

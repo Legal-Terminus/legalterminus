@@ -16,9 +16,14 @@ export interface CatalogService {
 }
 
 /** A service's repeat setting (backend `serviceRecurringSchema`). */
+/** LT #400 (8 Dec): one task that takes a filing date, and the name it is shown with. */
+export interface FilingTag { step: number; label: string }
+
 export interface ServiceRecurring {
   frequency: 'monthly' | 'quarterly' | 'client';
+  /** Older settings: one task, shown as "Filing". */
   filingStep?: number | null;
+  filingSteps?: FilingTag[];
   reminderDay?: number | null;
   dueKeys?: string[];
 }
@@ -29,7 +34,7 @@ export interface RecurringService {
   label: string;
   serviceKeys: string[];
   frequency: 'monthly' | 'quarterly' | 'client';
-  filingStep: number | null;
+  filingSteps: FilingTag[];
   reminderDay: number | null;
   dueKeys: string[];
 }
@@ -41,7 +46,7 @@ export const getRecurringServices = () =>
 export const saveServiceRecurring = (
   categoryId: string,
   key: string,
-  body: { frequency: ServiceRecurring['frequency'] | null; filingStep?: number | null; reminderDay?: number | null; dueKeys?: string[] },
+  body: { frequency: ServiceRecurring['frequency'] | null; filingSteps?: FilingTag[]; reminderDay?: number | null; dueKeys?: string[] },
 ) =>
   apiFetch<{ key: string; recurring: ServiceRecurring | null }>(
     `/api/service-config/${categoryId}/${encodeURIComponent(key)}/recurring`,
