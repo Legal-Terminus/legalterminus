@@ -5,6 +5,9 @@
  *   WHEN   once a day, from the service's reminder day (e.g. the 5th) of the
  *          month the matter was opened. A quarterly matter opens on the 1st
  *          after its quarter (Q1 on 1 July), so its reminder goes on 5 July.
+ *          OR (LT #403, 12 Dec) a number of days after the matter opened
+ *          (opened 1 July + 5 days → 6 July), for any period, up to
+ *          CATCH_UP_DAYS late.
  *   WHICH  the service's matters for the period being filed this month that are
  *          still on their first task and have no document from the client.
  *   ONCE   per matter: `recurringReminders/{taskId}` is created before the
@@ -30,6 +33,8 @@ import { sweepWindowOpen } from './gstReturns.service.js';
 export const REMINDERS = 'recurringReminders';
 const LOCK_MS = 10 * 60 * 1000;
 const RECENCY_MS = 6 * 60 * 60 * 1000;
+// LT #403 (12 Dec): how late a days-after reminder may still go (a missed sweep).
+export const CATCH_UP_DAYS = 7;
 // Open matters: not started yet ('pending' — every auto-approved one), in progress, or awaiting approval.
 const OPEN = ['pending', 'active', 'pending_admin_approval'];
 
@@ -41,6 +46,26 @@ export function firstTaskNumber(steps, definitionSteps) {
   return byFlow.find((s) => typeOf.get(s.stepNumber) !== 'payment_gate')?.stepNumber ?? null;
 }
 
+/** 'YYYY-MM-DD' + n days. Pure. */
+export function addDays(ymd, n) {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** The India date a matter opened (ISO string or Firestore Timestamp), else null. */
+function openedOn(task) {
+  const c = task?.createdAt;
+  const d = typeof c?.toDate === 'function' ? c.toDate() : c ? new Date(c) : null;
+  return d && !Number.isNaN(d.getTime()) ? indiaDate(d) : null;
+}
+
+/** LT #403 (12 Dec): the day a matter's reminder is due under "N days after it opens", else null. Pure. */
+export function reminderDueDate(task, afterDays) {
+  const opened = openedOn(task);
+  return opened && afterDays ? addDays(opened, afterDays) : null;
+}
+
 /**
  * Pure: does this matter get its reminder today?
  *   task        the matter; family its recurring service; frequency its frequency
@@ -48,12 +73,21 @@ export function firstTaskNumber(steps, definitionSteps) {
  *   clientSent  whether the client has uploaded any document to it
  */
 export function needsReminder({ task, family, frequency, today, firstTask, clientSent }) {
-  if (!family?.reminderDay) return false;
-  if (Number(String(today).slice(8, 10)) < family.reminderDay) return false;
+  if (!family?.reminderDay && !family?.reminderAfterDays) return false;
   if (!OPEN.includes(task?.status) || task.deletedAt) return false;
-  const due = duePeriod(frequency, today);
-  const period = periodObjectOf(task, frequency);
-  if (!due || !period || period.key !== due.key) return false; // only the period being filed this month
+  if (family.reminderAfterDays) {
+    // LT #403 (12 Dec): N days after the matter opened, whatever period it is
+    // for (a back period opened today is reminded N days from today). A matter
+    // more than CATCH_UP_DAYS past its date is left alone, so switching this on
+    // never emails every old matter at once.
+    const due = reminderDueDate(task, family.reminderAfterDays);
+    if (!due || today < due || today > addDays(due, CATCH_UP_DAYS)) return false;
+  } else {
+    if (Number(String(today).slice(8, 10)) < family.reminderDay) return false;
+    const due = duePeriod(frequency, today);
+    const period = periodObjectOf(task, frequency);
+    if (!due || !period || period.key !== due.key) return false; // only the period being filed this month
+  }
   if (firstTask == null || task.currentStepNumber !== firstTask) return false;
   return !clientSent;
 }
@@ -120,7 +154,8 @@ export async function runRecurringReminderSweep({ force = false, now = new Date(
   try {
     const today = indiaDate(now);
     for (const family of await recurringFamilies()) {
-      if (!family.reminderDay || Number(today.slice(8, 10)) < family.reminderDay || family.active === false) continue;
+      if (family.active === false || (!family.reminderDay && !family.reminderAfterDays)) continue;
+      if (family.reminderDay && Number(today.slice(8, 10)) < family.reminderDay) continue;
       for (let i = 0; i < family.serviceKeys.length; i += 30) {
         const snap = await db.collection('tasks').where('serviceKey', 'in', family.serviceKeys.slice(i, i + 30)).get();
         for (const doc of snap.docs) {

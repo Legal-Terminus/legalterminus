@@ -123,7 +123,7 @@ export async function search(req, res) {
           // GSTIN and PAN are included because "who is 29ABCDE1234F1Z5?" is a
           // question firms genuinely ask.
           score: scoreMatch([c.name, c.fullName, c.organisation, c.businessName, c.email,
-            c.gstNumber, c.panNumber], q),
+            c.gstNumber, c.panNumber, c.tanNumber, c.epfNumber, c.esiNumber], q),
         }))
         .filter((r) => r.score > 0)
         .sort(byScore)

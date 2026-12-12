@@ -384,6 +384,29 @@ const COMPANY_SHEETS = [
     ],
   },
   {
+    // LT #446 (12 Dec) — EPF & ESI returns, one row per client per month, in
+    // the firm's column order. Rows of the linked EPF / ESI / EPF & ESI return
+    // services fill themselves (link them under Edit columns; no service is
+    // linked by default — firms name these services differently). EPF No. and
+    // ESI No. come from the client's profile; the two passwords are sealed and
+    // carried to the next month's row, like the TDS Sheet's (#398).
+    key: 'epf_esi', label: 'EPF & ESI Sheet', recordKey: ['company_name', 'period'], serial: true, periodDefault: 'monthly',
+    fields: [
+      f('company_name', 'Name', 'text', { aliases: ['NAME OF COMPANY', 'COMPANY', 'COMPANY NAME', 'ESTABLISHMENT', 'EMPLOYER NAME'], carryForward: true }),
+      f('epf_no', 'EPF No.', 'text', { aliases: ['EPF NO', 'EPF NUMBER', 'PF NO', 'PF CODE', 'ESTABLISHMENT CODE'], carryForward: true }),
+      f('epf_password', 'EPF Password', 'text', { secret: true, aliases: ['EPF PWD', 'PF PASSWORD'], carryForward: true }),
+      f('esi_no', 'ESI No.', 'text', { aliases: ['ESI NO', 'ESIC NO', 'ESI NUMBER', 'ESI CODE'], carryForward: true }),
+      f('esi_password', 'ESI Password', 'text', { secret: true, aliases: ['ESI PWD', 'ESIC PASSWORD'], carryForward: true }),
+      f('client_name', 'Name of Concerned Person', 'text', { aliases: ['CONCERNED PERSON', 'CONTACT PERSON'], carryForward: true }),
+      f('mobile_no', 'Mobile No. of Concerned Person', 'text', { aliases: ['MOBILE NO', 'MOBILE', 'CONTACT NO', 'PHONE'], carryForward: true }),
+      f('period', 'Return Period', 'text', { aliases: ['PERIOD', 'MONTH', 'RETURN PERIOD'] }),
+      select('data_received', 'Data Received', YES_NO, { aliases: ['DATA RECEIVED'] }),
+      select('epf_return_status', 'EPF Return Status', ['Pending', 'Filed'], { aliases: ['EPF STATUS', 'PF RETURN STATUS'] }),
+      select('esi_return_status', 'ESI Return Status', ['Pending', 'Filed'], { aliases: ['ESI STATUS', 'ESIC RETURN STATUS'] }),
+      select('status', 'Work Status', ['Awaiting approval', 'In progress', 'Completed', 'Cancelled'], { aliases: ['WORK STATUS', 'STATUS'] }),
+    ],
+  },
+  {
     key: 'udyam', label: 'Udyam Sheet', recordKey: ['udyam_no'], linkedServices: ['udyam-registration'],
     fields: [
       client(), company('Enterprise Name'), f('udyam_no', 'Udyam Registration No.', 'text', { aliases: ['UDYAM NO', 'URN', 'UDYAM NUMBER'] }),

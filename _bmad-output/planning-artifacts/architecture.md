@@ -3718,6 +3718,22 @@ per tag; everything downstream (gate, Add Filing Date, tags, sheet `step_filing_
 client's later-period rows (`carryForwardSheetEdit`, client = `sourceClientUid`, else TAN; key columns never
 copied), and a new period's row is seeded from the latest earlier period (`latestEarlierRow`).
 
+**Client profile numbers; values recorded on a task; reminders after N days; EPF & ESI Sheet (#398, #403,
+#446, 2026-12-12; Ambyflow Stories 48.7–48.10, PR #57, ported by content).**
+- **TAN / EPF / ESI numbers are profile data** (`users.tanNumber`, `epfNumber`, `esiNumber`) and fill the
+  sheets' `tan`, `epf_no`, `esi_no` columns (matterSheet SOURCES). A new period's row also carries from
+  unlinked (uploaded) rows with the client's TAN or company name (`carrySourceRows`), and adopts an unlinked
+  row whose key is known only after the carry. Passwords stay sealed on the sheets, never on the profile.
+- **Values recorded on a task:** `step.recordFields` (≤ 6, date / text, `required`) in the workflow, rules in
+  `shared/workflows/recordFields.js`; step doc `recordedValues`, written only by
+  `PUT /api/tasks/:taskId/steps/:stepNumber/values` (`stepValues.controller.js`); 409 `VALUES_REQUIRED` on the
+  filing-date gate's events; hidden from clients; worksheet `filledFrom` kind `step_value`. Chosen over
+  stretching filing tags (one date per task) for the four values of "Filing of TDS Return".
+- **Reminder after N days:** `recurring.reminderAfterDays` beside `reminderDay`, exclusive (`reminderRule`);
+  India date of `createdAt` + N, any period, `CATCH_UP_DAYS = 7`.
+- **EPF & ESI Sheet** (`epf_esi`): monthly, serial, key Name + Return Period, no default linked services;
+  `step_done` picks the column's own word (Filed / Pending).
+
 ## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
 
 **Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday

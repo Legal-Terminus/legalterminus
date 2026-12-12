@@ -39,6 +39,7 @@ import {
 import { periodObjectOf } from '../services/gstReturnSheet.service.js';
 import { indiaDate } from '../../../shared/workflows/gstReturns.js';
 import { noteReads } from '../middleware/readMeter.middleware.js';
+import { missingRecordedValues } from '../../../shared/workflows/recordFields.js';
 
 // ─── ETA / due-date helpers (E13-S02) ──────────────────────────────────────
 // Add `days` (may be fractional) to an ISO instant, returning an ISO string.
@@ -249,7 +250,8 @@ async function adminUids() {
 // the step record bypassed that — so it must never reach the client either. The
 // client sees a comment only via the (filtered) event feed.
 // #294: filingDate / filedOnCorrection carry who saved a filing date — staff detail; the client sees the date (filedOn).
-const CLIENT_STEP_HIDDEN = ['assignedTo', 'assignedToUids', 'assignedRole', 'completedBy', 'isUrgent', 'remark', 'filedOnCorrection', 'filingDate'];
+// Story 48.9: recordedValues (PR numbers, filing dates staff record) are staff detail too.
+const CLIENT_STEP_HIDDEN = ['assignedTo', 'assignedToUids', 'assignedRole', 'completedBy', 'isUrgent', 'remark', 'filedOnCorrection', 'filingDate', 'recordedValues'];
 
 /**
  * #166 — the client identity a request acts as.
@@ -3051,6 +3053,18 @@ export async function transitionTask(req, res) {
         return res.status(409).json({
           message: `Add the ${form} filing date before completing this task.`,
           code: 'FILING_DATE_REQUIRED',
+        });
+      }
+    }
+    // Story 48.9 (LT #398, 12 Dec): a task's required values (filing dates, PR
+    // numbers …) are entered before it is completed — any service, any matter.
+    if (FILING_DATE_GATED_EVENTS.has(event?.type) && activeStepData) {
+      const activeDef = compiled.definition.steps.find((s) => s.stepNumber === activeStepData.stepNumber);
+      const missing = missingRecordedValues(activeDef, activeStepData);
+      if (missing.length) {
+        return res.status(409).json({
+          message: `Enter ${missing.join(', ')} before completing this task.`,
+          code: 'VALUES_REQUIRED',
         });
       }
     }

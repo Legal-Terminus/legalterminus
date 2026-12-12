@@ -64,6 +64,9 @@ export default function UserDetailDrawer({ user, onClose, onEdit, canEdit }: {
               <Field label="Group company" value={user.groupCompany} />
               <Field label="GST number" value={user.gstNumber} />
               <Field label="PAN" value={user.panNumber} />
+              <Field label="TAN" value={user.tanNumber} />
+              <Field label="EPF" value={user.epfNumber} />
+              <Field label="ESI" value={user.esiNumber} />
               <Field label="Aadhaar" value={user.aadhaarNumber} />
               <Field label="State" value={user.state} />
               <Field label="Address" value={user.address} />

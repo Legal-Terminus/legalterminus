@@ -42,6 +42,9 @@ export interface PortalUser {
   /** LT #398–#403: the client's schedule per recurring service (other than GST). */
   recurring?: Record<string, { frequency: 'monthly' | 'quarterly' | null; setAt: string | null; active?: boolean }>;
   panNumber?: string;
+  tanNumber?: string;
+  epfNumber?: string;
+  esiNumber?: string;
   aadhaarNumber?: string;
   state?: string;
   emailIds?: string[];

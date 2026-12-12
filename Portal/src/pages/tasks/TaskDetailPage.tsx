@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import PageShell from '../../components/common/PageShell';
 import { GstMatterTags, FiledOnTag, FilingDateControl } from '../../components/tasks/GstFilingTags';
+import StepRecordedValues from '../../components/tasks/StepRecordedValues';
+import { missingRecordedValues } from '@shared/workflows/recordFields.js';
 import CollapsibleSection from '../../components/common/CollapsibleSection';
 import { useToast } from '../../components/common/toastContext';
 import DocumentsPanel from '../../components/documents/DocumentsPanel';
@@ -1304,6 +1306,10 @@ function StepsTab({
   ) : null;
 
   const currentFiling = task.gstFilings?.find((f) => f.stepNumber === task.currentStepNumber);
+  // Story 48.9 (LT #398): values staff record on the current task (staff only).
+  const currentStepDoc = steps.find((s) => s.stepNumber === task.currentStepNumber);
+  const recordFields = !role.isClient ? (currentDef?.recordFields ?? []) : [];
+  const missingValues = recordFields.length ? missingRecordedValues(currentDef, currentStepDoc) : [];
   const hero = !completed && isAdvanceable && currentDef ? (
     <StepHeroPanel
       taskId={task.id} step={currentDef} role={role} pending={pending} turn={currentTurn}
@@ -1322,8 +1328,17 @@ function StepsTab({
       filingSlot={currentFiling ? (
         <FilingDateControl taskId={task.id} filing={currentFiling} bounds={task.gstFilingDateBounds} canEdit={role.isStaff} />
       ) : undefined}
+      recordSlot={recordFields.length ? (
+        <StepRecordedValues
+          // Remount on a saved change so the inputs show what the server holds.
+          key={`${task.currentStepNumber}:${JSON.stringify(currentStepDoc?.recordedValues ?? {})}`}
+          taskId={task.id} stepNumber={task.currentStepNumber} fields={recordFields}
+          values={currentStepDoc?.recordedValues ?? {}} canEdit={role.isStaff}
+        />
+      ) : undefined}
       // #294 (firm, 28 Nov): the filing task is completed only once its date is saved (the server refuses too).
-      completeBlockedReason={currentFiling && !currentFiling.date ? `Add the ${currentFiling.form} filing date before completing this task.` : undefined}
+      completeBlockedReason={currentFiling && !currentFiling.date ? `Add the ${currentFiling.form} filing date before completing this task.`
+        : missingValues.length ? `Enter ${missingValues.join(', ')} before completing this task.` : undefined}
     />
   ) : completed ? (
     <div className="card p-5 flex items-center gap-2.5 bg-emerald-50 border-emerald-100">
@@ -1882,12 +1897,14 @@ function initialsOf(name: string) {
 
 /** The HERO panel: action (left) + meta (right) merged into one elevated card. */
 function StepHeroPanel({
-  taskId, step, role, pending, onEvent, assignment, currentAssignee, currentAssigneeName, displayNumber, turn, stepUrgent, onAttach, statusLabel, description, approvalNote, fallbackView = false, clientOwned = false, currentAssignees = [], currentAssigneeNames = [], filingSlot, completeBlockedReason,
+  taskId, step, role, pending, onEvent, assignment, currentAssignee, currentAssigneeName, displayNumber, turn, stepUrgent, onAttach, statusLabel, description, approvalNote, fallbackView = false, clientOwned = false, currentAssignees = [], currentAssigneeNames = [], filingSlot, recordSlot, completeBlockedReason,
 }: {
   /** #294: why the step may not be completed yet (a GST filing task without its date). Disables Complete. */
   completeBlockedReason?: string;
   /** #294: the GST filing date and its "Add Filing Date" control, on a filing task. */
   filingSlot?: React.ReactNode;
+  /** Story 48.9: the task's values to record (staff). */
+  recordSlot?: React.ReactNode;
   taskId: string;
   step: WorkflowStepDef;
   role: { isStaff: boolean; isClient: boolean; isExternalViewer?: boolean; canOverrideClient?: boolean; isAdmin?: boolean; uid?: string | null; isMatterOwner?: boolean };
@@ -2322,6 +2339,7 @@ function StepHeroPanel({
         <div className="p-5">
           <p className="text-base font-semibold text-ink">{step.title}</p>
           {filingSlot && <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="gst-filing-slot">{filingSlot}</div>}
+          {recordSlot}
           {/* #81/#82: audience-tagged description (Step Settings' multiple
               descriptions + notes), falling back to the legacy single field. */}
           {(description ?? step.description) && (

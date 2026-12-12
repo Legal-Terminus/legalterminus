@@ -46,17 +46,17 @@ async function openSheet(page: Page, label: string) {
 }
 const row = (page: Page, text: string) => page.locator('tr', { hasText: text });
 
-test('the dropdown lists all fourteen worksheets and team members see Worksheets in the menu', async ({ teamPage }) => {
+test('the dropdown lists all fifteen worksheets and team members see Worksheets in the menu', async ({ teamPage }) => {
   await teamPage.goto('dashboard');
   await expect(teamPage.getByRole('link', { name: 'Worksheets' }).first()).toBeVisible();
   await teamPage.goto('worksheets');
   // The options come from the API: wait for them before reading.
   const select = teamPage.getByLabel('Worksheet', { exact: true });
-  await expect(select.locator('option')).toHaveCount(14, { timeout: 20_000 });
+  await expect(select.locator('option')).toHaveCount(15, { timeout: 20_000 });
   const options = await select.locator('option').allInnerTexts();
   expect(options).toEqual([
     'Incorporation Sheet', 'Auditor Master Sheet', 'KYC Sheet', 'Annual Filing Sheet', 'ROC Register', 'Strike Off Sheet',
-    'Auditor Registration (ADT-3)', 'Startup Odisha Sheet', 'Startup India Sheet', 'GST Sheet', 'TDS Sheet', 'Udyam Sheet',
+    'Auditor Registration (ADT-3)', 'Startup Odisha Sheet', 'Startup India Sheet', 'GST Sheet', 'TDS Sheet', 'EPF & ESI Sheet', 'Udyam Sheet',
     'Professional Tax Sheet', 'FSSAI Sheet',
   ]);
 });

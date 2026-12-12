@@ -35,6 +35,8 @@ export interface TaskStep {
   filedOn?: string;
   /** #294: set on the two filing tasks of a GST return matter. */
   gstFilingForm?: 'GSTR-1' | 'GSTR-3B';
+  /** Story 48.9 (LT #398): values staff recorded on the task (staff only). */
+  recordedValues?: Record<string, string>;
 }
 
 /** #294: a GST filing task the matter has reached (or that has a date). `date`

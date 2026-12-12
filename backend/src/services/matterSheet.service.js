@@ -38,7 +38,7 @@ const ENTITY_LABELS = {
 
 /** The matter's status → the status-column choices that may say it, best first. */
 const STATUS_LABELS = {
-  pending_admin_approval: ['Pending', 'Applied'],
+  pending_admin_approval: ['Pending', 'Applied', 'Awaiting approval'],
   pending: ['In progress', 'Applied', 'Pending'],
   active: ['In progress', 'Applied', 'Under review', 'Pending'],
   completed: ['Registered', 'Filed', 'Approved', 'Active', 'Completed'],
@@ -69,6 +69,12 @@ const SOURCES = {
   trade_name: ({ client }) => str(client?.businessName),
   pan: ({ client }) => str(client?.panNumber),
   gstin: ({ client }) => str(client?.gstNumber),
+  // LT #398 (12 Dec): the TAN is the client's (profile), so every quarter's row
+  // has it — the TDS Sheet's key is TAN + Return Period.
+  tan: ({ client }) => str(client?.tanNumber),
+  // LT #446 (12 Dec): the client's EPF / ESI numbers (profile).
+  epf_no: ({ client }) => str(client?.epfNumber),
+  esi_no: ({ client }) => str(client?.esiNumber),
   state: ({ client }) => str(client?.state),
   registered_office: ({ client }) => str(client?.address),
   premises_address: ({ client }) => str(client?.address),
@@ -94,7 +100,10 @@ function fromStep(rule, field, steps) {
   const step = (steps ?? []).find((x) => x.stepNumber === rule?.step);
   if (!step) return null;
   if (rule.kind === 'step_filing_date') return filedOnDateOf(step);
-  if (rule.kind === 'step_done') return pick(field, [step.status === 'completed' ? 'Yes' : 'No']);
+  // LT #446: a status column says it in its own words (Filed / Pending), a Yes / No column as before.
+  if (rule.kind === 'step_done') return pick(field, step.status === 'completed' ? ['Yes', 'Filed', 'Completed', 'Done'] : ['No', 'Pending']);
+  // Story 48.9: a value staff recorded on the task (a PR number, a filing date).
+  if (rule.kind === 'step_value') return step.recordedValues?.[rule.field] ?? null;
   return null;
 }
 
@@ -154,6 +163,25 @@ export function latestEarlierRow(rows, period) {
     if ((rows ?? []).some((r) => periodRank(r?.values?.period) != null)) return null;
   }
   return [...(rows ?? [])].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0] ?? null;
+}
+
+/**
+ * LT #398 (12 Dec) — the rows a new period's row may copy the client's details
+ * from: the client's own rows, plus rows NOT linked to any client (typed or
+ * uploaded from Excel) that have the client's TAN or company name — the firm's
+ * register predates the portal, so its earlier quarters are mostly unlinked.
+ * A row linked to ANOTHER client is never used. Pure; de-duplicated by `id`.
+ */
+export function carrySourceRows({ own = [], unlinked = [], clientUid }) {
+  const seen = new Set();
+  const out = [];
+  for (const r of [...own, ...unlinked]) {
+    if (!r || seen.has(r.id)) continue;
+    if (r.sourceClientUid && r.sourceClientUid !== clientUid) continue;
+    seen.add(r.id);
+    out.push(r);
+  }
+  return out;
 }
 
 /**

@@ -201,6 +201,14 @@ const stepSchema = z.object({
   actions: z.array(stepActionSchema).max(20).optional(),
   condition: stepConditionSchema.optional(),
   form: stepFormSchema.optional(),
+  // Story 48.9 (LT #398, 12 Dec): values staff record on the task (dates, PR /
+  // acknowledgement numbers). Keys, types and uniqueness: validateRecordFields.
+  recordFields: z.array(z.object({
+    key: z.string().trim().regex(/^[a-z][a-z0-9_]{0,39}$/),
+    label: z.string().trim().min(1).max(60),
+    type: z.enum(['date', 'text']),
+    required: z.boolean().optional(),
+  }).strict()).max(6).optional(),
   phaseId: z.string().trim().max(100).optional(),
   typicalDurationDays: z.number().min(0).max(3650).optional(),
   clientVisible: z.boolean().optional(),

@@ -29,8 +29,10 @@ export const columnsSchema = z.object({
   linkedServices: z.array(z.string().max(80)).max(30).optional(),
   // LT #398: columns filled from the linked matters' tasks.
   filledFrom: z.record(fieldKey, z.object({
-    kind: z.enum(['step_done', 'step_filing_date']),
+    kind: z.enum(['step_done', 'step_filing_date', 'step_value']),
     step: z.number().int().min(1).max(500),
+    // Story 48.9: with step_value, the task's value to record.
+    field: z.string().trim().regex(/^[a-z][a-z0-9_]{0,39}$/).optional(),
   }).strict()).optional(),
 }).strict();
 

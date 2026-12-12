@@ -25,6 +25,8 @@ export interface ServiceRecurring {
   filingStep?: number | null;
   filingSteps?: FilingTag[];
   reminderDay?: number | null;
+  /** LT #403 (12 Dec): or this many days after the matter opens. */
+  reminderAfterDays?: number | null;
   dueKeys?: string[];
 }
 
@@ -36,6 +38,7 @@ export interface RecurringService {
   frequency: 'monthly' | 'quarterly' | 'client';
   filingSteps: FilingTag[];
   reminderDay: number | null;
+  reminderAfterDays: number | null;
   dueKeys: string[];
 }
 
@@ -46,7 +49,7 @@ export const getRecurringServices = () =>
 export const saveServiceRecurring = (
   categoryId: string,
   key: string,
-  body: { frequency: ServiceRecurring['frequency'] | null; filingSteps?: FilingTag[]; reminderDay?: number | null; dueKeys?: string[] },
+  body: { frequency: ServiceRecurring['frequency'] | null; filingSteps?: FilingTag[]; reminderDay?: number | null; reminderAfterDays?: number | null; dueKeys?: string[] },
 ) =>
   apiFetch<{ key: string; recurring: ServiceRecurring | null }>(
     `/api/service-config/${categoryId}/${encodeURIComponent(key)}/recurring`,

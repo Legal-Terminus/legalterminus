@@ -9,7 +9,7 @@ import { LabeledField, StepNumberSelect, WhatHappensNext } from './stepEditorSha
 import {
   inputCls, KIND_HINT, KIND_LABEL, KNOWN_EFFECTS, stepKindOf, type StepKind,
 } from './stepEditorVocab';
-import { OutcomeRows, StepChecklistEditor, StepDescriptionsEditor } from './StepSubEditors';
+import { OutcomeRows, StepChecklistEditor, StepDescriptionsEditor, StepRecordFieldsEditor } from './StepSubEditors';
 import StepAutomationSummary from './StepAutomationSummary';
 import { automationRows } from './automationRows';
 import { ROLES } from '../../lib/roles';
@@ -414,6 +414,11 @@ export default function StepCard({ step, index, total, stages, allSteps, isActiv
       {/* #134: manage the step's verification checklist (add / edit / remove). */}
       <div className="mt-3">
         <StepChecklistEditor step={step} onPatch={onPatch} />
+      </div>
+
+      {/* Story 48.9 (LT #398): values staff record on the task (filing dates, PR numbers). */}
+      <div className="mt-3">
+        <StepRecordFieldsEditor step={step} onPatch={onPatch} />
       </div>
 
       {/* #117: where the part-payment chase begins. Once THIS step completes, a

@@ -49,7 +49,8 @@ export interface WsSheet {
 }
 
 /** LT #398: a column filled from a task of the matter — done (Yes / No) or its filing date. */
-export interface FilledFrom { kind: 'step_done' | 'step_filing_date'; step: number }
+/** Story 48.9: `step_value` names one of the task's values to record (`field`). */
+export interface FilledFrom { kind: 'step_done' | 'step_filing_date' | 'step_value'; step: number; field?: string }
 
 export interface WsModule {
   module: { key: ModuleKey; label: string };

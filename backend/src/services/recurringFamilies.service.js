@@ -19,6 +19,7 @@
  *     filingSteps: [{ step: 41, label: 'Challan' }, …],  // tasks that take a filing date (#400, 8 Dec)
  *     (older settings: filingStep: 5 — read as one tag labelled "Filing")
  *     reminderDay: 5 | null,          // remind on this day if data is still pending
+ *     reminderAfterDays: 5 | null,    // …or this many days after the matter opens (LT #403, 12 Dec)
  *     templates?: { request?: {subject, body}, reminder?: {subject, body} } }
  * A client opts in per service: `users/{uid}.recurring[serviceKey] =
  * { frequency, setAt }` plus `recurringServiceKeys` (array, to query by).
@@ -85,6 +86,19 @@ export function invalidateRecurringServices() {
 
 const NOT_APPROVED_STATUSES = ['pending_admin_approval', 'rejected'];
 
+/** A whole number of days, 1–28, else null (the reminder settings). */
+const dayOrNull = (n) => (Number.isInteger(n) && n >= 1 && n <= 28 ? n : null);
+
+/**
+ * LT #403 (12 Dec) — a reminder goes on a day of the month (`reminderDay`) or a
+ * number of days after the matter opens (`reminderAfterDays`); never both (the
+ * schema refuses it, and days-after wins on an older doc). Pure.
+ */
+export function reminderRule(r) {
+  const after = dayOrNull(r?.reminderAfterDays);
+  return { reminderDay: after ? null : dayOrNull(r?.reminderDay), reminderAfterDays: after };
+}
+
 /** GST, as #219 / #279 / #292 / #294 / #383 / #385 / #386 defined it. `linked` = the GST sheet's linked services. */
 export function gstFamily(linked, settings = {}) {
   return {
@@ -95,7 +109,7 @@ export function gstFamily(linked, settings = {}) {
     serviceKeys: linked,
     frequency: 'client',
     // LT #403: set on the GST service's Repeats card (only the reminder day is).
-    reminderDay: Number.isInteger(settings.reminderDay) && settings.reminderDay >= 1 && settings.reminderDay <= 28 ? settings.reminderDay : null,
+    ...reminderRule(settings),
     dueKeys: [],
     filingTags: [],
     // A matter of this family: opened by the GST sweep (its period names no
@@ -177,7 +191,7 @@ export function catalogFamily(svc) {
     kindLabel: name,
     serviceKeys: [key],
     frequency,
-    reminderDay: Number.isInteger(r.reminderDay) && r.reminderDay >= 1 && r.reminderDay <= 28 ? r.reminderDay : null,
+    ...reminderRule(r),
     dueKeys: Array.isArray(r.dueKeys) ? r.dueKeys.filter((k) => typeof k === 'string').slice(0, 4) : [],
     filingTags,
     templates: r.templates ?? null,
@@ -237,7 +251,7 @@ export async function recurringFamilies({ gstLinked } = {}) {
   const linked = gstLinked ?? await (await import('./gstMatterTags.service.js')).gstReturnServiceKeys();
   const catalog = await recurringCatalogServices();
   // GST's own settings (only the reminder day) sit on its services' catalog entries.
-  const gstSettings = catalog.find((s) => linked.includes(s.key) && s.recurring?.reminderDay)?.recurring ?? {};
+  const gstSettings = catalog.find((s) => linked.includes(s.key) && (s.recurring?.reminderDay || s.recurring?.reminderAfterDays))?.recurring ?? {};
   const gst = gstFamily(linked, gstSettings);
   const others = catalog
     .filter((s) => !linked.includes(s.key) && s.recurring?.frequency)
@@ -356,6 +370,13 @@ export function recurringTemplateDefault(svc, kind) {
 
 const FREQ_LABEL = { monthly: 'Monthly', quarterly: 'Quarterly' };
 
+/** When a service's reminder goes, in words (template descriptions). */
+export function reminderWhen(r) {
+  const { reminderDay, reminderAfterDays } = reminderRule(r);
+  if (reminderAfterDays) return `${reminderAfterDays} day${reminderAfterDays === 1 ? '' : 's'} after the matter opens`;
+  return `on day ${reminderDay ?? '—'}`;
+}
+
 /**
  * The template definitions of every recurring service other than GST, keyed
  * `recurring__<serviceKey>__request` / `__reminder` — or, for a service whose
@@ -384,7 +405,7 @@ export async function recurringTemplateDefs() {
       out[reminderTemplateKey(svc.key, f)] = {
         label: `Client — ${name} (reminder${suffix})`,
         audience: 'client', service: svc.key, ...(f ? { frequency: f, legacyKey: reminderTemplateKey(svc.key) } : {}),
-        description: `Sent once on day ${svc.recurring?.reminderDay ?? '—'} when a ${who}${name} matter is still waiting for the client's data.`,
+        description: `Sent once ${reminderWhen(svc.recurring)} when a ${who}${name} matter is still waiting for the client's data.`,
         placeholders,
         ...recurringTemplateDefault(svc, 'reminder'),
       };
