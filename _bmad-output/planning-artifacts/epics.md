@@ -8704,7 +8704,7 @@ The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-s
   on their first reveal or edit. The Excel download no longer carries these two columns (as GST).
 
 
-### TAN on the profile, values recorded on a task, reminder N days after opening, EPF & ESI Sheet (2026-12-12, #398, #403, #446) — on QA, not released
+### TAN on the profile, values recorded on a task, reminder N days after opening, EPF & ESI Sheet (2026-12-12, #398, #403, #446) ✅ Released v1.6.0-lt.38
 
 The firm's comments of 12 Dec on #398 and #403, and #446. Built in Ambyflow first (Stories 48.7–48.10, PR #57),
 ported by content. Branch `feat/398-403-446-tan-reminder-values-epf`.
