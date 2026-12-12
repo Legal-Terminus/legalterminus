@@ -34,11 +34,19 @@ test('refused: switched off for this matter by an admin or manager', () => {
   assert.equal(r.code, 'PAY_NOW_OFF');
 });
 
-test('refused: nothing part-paid is due', () => {
+test('LT #380: a matter created with no payment, whose amount is added later, may be paid', () => {
+  const unpaid = { paymentStatus: 'not_paid', totalCost: 5000, amountPaid: 0, amountDue: 5000, status: 'active' };
+  assert.equal(payNowRefusal(unpaid, true), null);
+  assert.equal(payNowRefusal({ ...unpaid, status: 'pending_admin_approval' }, true), null);
+});
+
+test('refused: nothing is due, or the matter is closed', () => {
   for (const t of [
     { paymentStatus: 'fully_paid', totalCost: 5000, amountPaid: 5000, amountDue: 0 },
-    { paymentStatus: 'not_paid', totalCost: 5000, amountPaid: 0, amountDue: 5000 },
+    { paymentStatus: 'not_paid', totalCost: 0, amountPaid: 0, amountDue: 0 },
     { paymentStatus: 'part_paid', totalCost: 0, amountPaid: 100, amountDue: 0 },
+    { paymentStatus: 'not_paid', totalCost: 5000, amountPaid: 0, amountDue: 5000, status: 'cancelled' },
+    { paymentStatus: 'part_paid', totalCost: 5000, amountPaid: 100, amountDue: 4900, status: 'rejected' },
   ]) {
     assert.equal(payNowRefusal(t, true).code, 'NOTHING_DUE');
   }

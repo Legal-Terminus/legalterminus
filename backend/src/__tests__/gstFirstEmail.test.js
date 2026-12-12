@@ -46,14 +46,5 @@ test('any other service keeps the "matter created" email', () => {
   assert.equal(gstFirstEmail({ task: { serviceKey: 'trademark-application', createdAt: '2026-10-05T05:00:00Z' }, client: { organisation: 'ABC' }, linkedServices: LINKED }), null);
 });
 
-test('the sweep path is unchanged: it suppresses the created email and sends its own, so a sweep matter gets one first email', () => {
-  const sweep = fs.readFileSync(path.join(here, '../services/gstReturns.service.js'), 'utf8');
-  assert.match(sweep, /suppressCreatedEmail: true/);
-  assert.match(sweep, /keepSubject: true/);
-  const tasks = fs.readFileSync(path.join(here, '../controllers/tasks.controller.js'), 'utf8');
-  // The created-email block runs only without the sweep's flag, and sends ONE email:
-  // the GST one when it rendered, else "matter created".
-  assert.match(tasks, /if \(clientEmail && !req\.suppressCreatedEmail\) \{[\s\S]*?gstFirstEmailFor[\s\S]*?const rendered = gstRendered \?\? await renderTemplate\('matter_created'/);
-  assert.match(tasks, /keepSubject: !!gstRendered/);
-  assert.equal((tasks.match(/gstFirstEmailFor\(/g) ?? []).length, 1);
-});
+// The sweep path (one first email per matter) is tested on behaviour in
+// recurringFamilies.test.js and end to end by scripts/gst-golden.

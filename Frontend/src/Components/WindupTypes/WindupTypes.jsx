@@ -1,6 +1,6 @@
 import React from "react";
 import "./WindupTypes.css";
-import typesIllustration from "../../assets/pvtltd-types.png"
+import typesIllustration from "../../assets/pvtltd-types.webp"
 
 
 const WindupTypes = () => {
@@ -9,7 +9,7 @@ const WindupTypes = () => {
       <div className="Windup-PLC-types-container">
         {/* Left graphic */}
         <div className="Windup-PLC-types-illustration-wrap">
-          <img
+          <img loading="lazy" decoding="async"
             src={typesIllustration}
             alt="Types of Private Limited Company"
             className="Windup-PLC-types-illustration"

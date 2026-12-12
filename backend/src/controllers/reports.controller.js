@@ -1,11 +1,13 @@
 import { deriveOwnerType } from '../../../shared/workflows/definitionSchema.js';
-import { db } from '../config/firebase.js';
+import { db, getBucket } from '../config/firebase.js';
+import { summariseStorage, taskIdOfObject } from '../services/storageUsage.service.js';
 import { logger } from "../config/logger.js";
 import { buildFirmWorkbook } from '../services/workbookExport.service.js';
 import { getCompiledById } from '../services/workflowDefinitions.service.js';
 import {
   buildClientGroupReport, clientLabel, distinctGroups, financialYearRange, recentFinancialYears,
 } from '../services/clientGroupFees.service.js';
+import { reportFiltersOf, matchesReportFilters, byNewest, hasAmountDue } from '../services/reportFilters.service.js';
 
 // ─── Helper: map Firestore doc → plain object ──────────────────────────────
 function docToTask(doc) {
@@ -15,19 +17,12 @@ function docToTask(doc) {
 // ─── GET /api/reports/all-tasks ────────────────────────────────────────────
 export async function getAllTasks(req, res) {
   try {
-    const { status, serviceType, teamMember, paymentStatus, startDate, endDate } = req.query;
-    let query = db.collection('tasks');
-
-    if (status)        query = query.where('status', '==', status);
-    if (serviceType)   query = query.where('workflowType', '==', serviceType);
-    if (teamMember)    query = query.where('assignedTo', '==', teamMember);
-    if (paymentStatus) query = query.where('paymentStatus', '==', paymentStatus);
-    if (startDate)     query = query.where('createdAt', '>=', startDate);
-    if (endDate)       query = query.where('createdAt', '<=', endDate);
-
-    query = query.orderBy('createdAt', 'desc');
-    const snap = await query.get();
-    res.json(snap.docs.map(docToTask));
+    // #366: every filter applied together, in one place (reportFilters.service.js).
+    const filters = reportFiltersOf(req.query);
+    const snap = await db.collection('tasks').get();
+    res.json(snap.docs.map(docToTask)
+      .filter((t) => matchesReportFilters(t, filters, { dateField: 'createdAt' }))
+      .sort(byNewest('createdAt')));
   } catch (err) {
     logger.error({ err: err }, 'getAllTasks report error:');
     res.status(500).json({ message: 'Failed to fetch all-tasks report' });
@@ -37,18 +32,12 @@ export async function getAllTasks(req, res) {
 // ─── GET /api/reports/completed ────────────────────────────────────────────
 export async function getCompletedTasks(req, res) {
   try {
-    const { serviceType, teamMember, paymentStatus, startDate, endDate } = req.query;
-    let query = db.collection('tasks').where('status', '==', 'completed');
-
-    if (serviceType)   query = query.where('workflowType', '==', serviceType);
-    if (teamMember)    query = query.where('assignedTo', '==', teamMember);
-    if (paymentStatus) query = query.where('paymentStatus', '==', paymentStatus);
-    if (startDate)     query = query.where('updatedAt', '>=', startDate);
-    if (endDate)       query = query.where('updatedAt', '<=', endDate);
-
-    query = query.orderBy('updatedAt', 'desc');
-    const snap = await query.get();
-    res.json(snap.docs.map(docToTask));
+    // #366: the range is the completion day (updatedAt); Status is fixed.
+    const filters = { ...reportFiltersOf(req.query), status: undefined };
+    const snap = await db.collection('tasks').where('status', '==', 'completed').get();
+    res.json(snap.docs.map(docToTask)
+      .filter((t) => matchesReportFilters(t, filters, { dateField: 'updatedAt' }))
+      .sort(byNewest('updatedAt')));
   } catch (err) {
     logger.error({ err: err }, 'getCompletedTasks report error:');
     res.status(500).json({ message: 'Failed to fetch completed-tasks report' });
@@ -59,15 +48,13 @@ export async function getCompletedTasks(req, res) {
 // Returns active tasks tagged with the primary reason they are blocked.
 export async function getPendingTasks(req, res) {
   try {
-    const { startDate, endDate } = req.query;
-    let query = db.collection('tasks')
-      .where('status', 'in', ['pending', 'active', 'on_hold', 'pending_admin_approval']);
-
-    if (startDate) query = query.where('createdAt', '>=', startDate);
-    if (endDate)   query = query.where('createdAt', '<=', endDate);
-
-    const snap = await query.get();
-    const tasks = snap.docs.map((doc) => {
+    // #366: Service, Payment and the dates were ignored here; Status is fixed.
+    const filters = { ...reportFiltersOf(req.query), status: undefined };
+    const snap = await db.collection('tasks')
+      .where('status', 'in', ['pending', 'active', 'on_hold', 'pending_admin_approval']).get();
+    const tasks = snap.docs
+      .filter((doc) => matchesReportFilters(doc.data(), filters, { dateField: 'createdAt' }))
+      .map((doc) => {
       const data = doc.data();
       // Classify pending reason from status, paymentStatus and task state.
       // `pending_admin_approval` (E03-S04) is its own bucket — the matter is held
@@ -348,13 +335,15 @@ export async function getSlaReport(req, res) {
 // ─── GET /api/reports/master-sheet ────────────────────────────────────────
 export async function getMasterSheet(req, res) {
   try {
-    const { format, startDate, endDate } = req.query;
-    let query = db.collection('tasks').orderBy('updatedAt', 'desc');
-
-    if (startDate) query = query.where('updatedAt', '>=', startDate);
-    if (endDate)   query = query.where('updatedAt', '<=', endDate);
-
-    const snap = await query.get();
+    const { format } = req.query;
+    // #366: Status, Service and Payment were never applied here — only the
+    // dates, and those to the last update. All filters now apply together, and
+    // From / To are the matter's Created date (the column the sheet shows).
+    const filters = reportFiltersOf(req.query);
+    const all = await db.collection('tasks').get();
+    const snap = { docs: all.docs
+      .filter((doc) => matchesReportFilters(doc.data(), filters, { dateField: 'createdAt' }))
+      .sort((a, b) => String(b.data().updatedAt ?? '').localeCompare(String(a.data().updatedAt ?? ''))) };
 
     // Resolve client names in parallel
     const clientCache = new Map();
@@ -426,6 +415,9 @@ export async function getMasterSheet(req, res) {
           pendingFrom: pendingFromOf(d),
           approvalPendingFrom: approvalPendingFromOf(d),
           referralSource: d.referralSource ?? '',
+          // LT #368 / #369: the admin's audit mark and remarks (last columns).
+          auditStatus: d.auditStatus === 'audited' ? 'audited' : 'unaudited',
+          adminRemarks: d.adminRemarks ?? '',
         };
       })
     );
@@ -435,7 +427,7 @@ export async function getMasterSheet(req, res) {
         'Task ID', 'Client', 'Organisation', 'Service', 'Created', 'Step', 'Total Steps', 'Status',
         'Priority', 'Assigned To', 'Professional', 'Pending Reason', 'Pending From',
         'Approval Pending From', 'Payment Status', 'Total Fees', 'Amount Paid',
-        'Amount Due', 'Payment Mode', 'Referral Source', 'Last Updated',
+        'Amount Due', 'Payment Mode', 'Referral Source', 'Last Updated', 'Audit Status', 'Admin Remarks',
       ];
       const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const csvLines = [
@@ -446,6 +438,7 @@ export async function getMasterSheet(req, res) {
             r.priority, r.assignedTo, r.professional, r.pendingReason, r.pendingFrom,
             r.approvalPendingFrom, r.paymentStatus, r.totalFees, r.amountPaid,
             r.amountDue, r.paymentMode, r.referralSource, r.lastUpdated,
+            r.auditStatus === 'audited' ? 'Audited' : 'Un-audited', r.adminRemarks,
           ]
             .map(escape)
             .join(',')
@@ -492,14 +485,16 @@ export async function getRevenueAnalytics(req, res) {
       const due = d.amountDue ?? 0;
       collected += paid;
       totalFees += d.totalCost ?? paid + due;
-      if (!['completed', 'cancelled', 'rejected', 'archived'].includes(d.status)) outstanding += due;
+      // LT #365: Outstanding = what is still to be collected, the Master Sheet's
+      // "Has amount due" (a completed matter with a balance still owes it).
+      if (hasAmountDue(d)) outstanding += due;
 
       const month = (d.createdAt ?? '').slice(0, 7);
       if (month) byMonth.set(month, (byMonth.get(month) ?? 0) + paid);
 
       const service = d.serviceName ?? d.workflowType ?? 'Unknown';
       const s = byService.get(service) ?? { collected: 0, outstanding: 0 };
-      s.collected += paid; s.outstanding += due;
+      s.collected += paid; if (hasAmountDue(d)) s.outstanding += due; // LT #365: same rule as the card
       byService.set(service, s);
 
       const teamName = await resolveName(d.assignedTo);
@@ -562,55 +557,35 @@ export async function getClientGroupFees(req, res) {
 }
 
 // ─── GET /api/reports/storage ──────────────────────────────────────────────
-// #84 report 11 — storage usage: total bytes used, per-client document storage,
-// and an alert level. Reads document metadata (size where available) across all
-// matters' `documents` subcollections via a collection-group query.
+// #84 report 11 — storage usage. LT #382: measured from the storage bucket
+// itself (see storageUsage.service.js), not from document records, which never
+// carried a size — so every figure used to read 0.
 export async function getStorageReport(req, res) {
   try {
-    const docsSnap = await db.collectionGroup('documents').get();
-    const clientCache = new Map();
-    const resolveClient = async (uid) => {
-      if (!uid) return 'Unknown';
-      if (clientCache.has(uid)) return clientCache.get(uid);
-      let name = uid;
-      try { const u = await db.collection('users').doc(uid).get(); if (u.exists) name = u.data().name || u.data().fullName || u.data().email || uid; } catch { /* keep uid */ }
-      clientCache.set(uid, name);
-      return name;
-    };
+    const [files] = await getBucket().getFiles({ autoPaginate: true });
+    const objects = files.map((f) => ({ name: f.name, size: f.metadata?.size }));
 
-    // Map taskId → clientUid so per-doc storage rolls up to the client.
-    const byTask = new Map();
-    let totalBytes = 0;
-    const perTask = new Map();
-    for (const doc of docsSnap.docs) {
-      const d = doc.data();
-      const bytes = d.sizeBytes ?? d.size ?? 0;
-      totalBytes += bytes;
-      const tId = d.taskId ?? doc.ref.parent.parent?.id ?? null;
-      if (tId) perTask.set(tId, (perTask.get(tId) ?? 0) + bytes);
-      byTask.set(tId, byTask.get(tId) ?? null);
-    }
-
-    // Roll up per task → client.
-    const perClient = new Map();
-    await Promise.all([...perTask.entries()].map(async ([tId, bytes]) => {
-      let clientUid = byTask.get(tId);
-      if (clientUid == null && tId) {
-        try { const t = await db.collection('tasks').doc(tId).get(); clientUid = t.exists ? t.data().clientUid : null; } catch { clientUid = null; }
+    // Matter → client name, for the matters that have files.
+    const taskIds = [...new Set(objects.map((o) => taskIdOfObject(o.name)).filter(Boolean))];
+    const clientOfTask = new Map();
+    const userNames = new Map();
+    for (let i = 0; i < taskIds.length; i += 300) {
+      const refs = taskIds.slice(i, i + 300).map((id) => db.collection('tasks').doc(id));
+      const snaps = refs.length ? await db.getAll(...refs) : [];
+      for (const t of snaps) {
+        if (!t.exists) continue;
+        const d = t.data();
+        clientOfTask.set(t.id, { uid: d.clientUid ?? null, name: d.clientName ?? null });
       }
-      const name = await resolveClient(clientUid);
-      perClient.set(name, (perClient.get(name) ?? 0) + bytes);
-    }));
+    }
+    const missing = [...new Set([...clientOfTask.values()].filter((c) => c.uid && !c.name).map((c) => c.uid))];
+    for (let i = 0; i < missing.length; i += 300) {
+      const snaps = await db.getAll(...missing.slice(i, i + 300).map((u) => db.collection('users').doc(u)));
+      for (const u of snaps) if (u.exists) userNames.set(u.id, u.data().name || u.data().fullName || u.data().email || 'Unknown');
+    }
+    const names = new Map([...clientOfTask.entries()].map(([id, c]) => [id, c.name || userNames.get(c.uid) || 'Unknown']));
 
-    const PROVISIONED = 5 * 1024 * 1024 * 1024; // 5 GB soft cap (display/alerting only)
-    const remaining = Math.max(0, PROVISIONED - totalBytes);
-    const usedPct = PROVISIONED ? Math.round((totalBytes / PROVISIONED) * 100) : 0;
-    const alertLevel = usedPct >= 90 ? 'critical' : usedPct >= 80 ? 'warning' : 'ok';
-
-    res.json({
-      totalBytes, remaining, provisioned: PROVISIONED, usedPct, alertLevel,
-      perClient: [...perClient.entries()].map(([client, bytes]) => ({ client, bytes })).sort((a, b) => b.bytes - a.bytes),
-    });
+    res.json(summariseStorage(objects, names));
   } catch (err) {
     logger.error({ err }, 'getStorageReport error:');
     res.status(500).json({ message: 'Failed to fetch storage report' });

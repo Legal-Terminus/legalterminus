@@ -4,6 +4,11 @@ import { logger } from '../config/logger.js';
 import { emitWebhook } from '../services/webhookEmit.service.js';
 import { createNotification } from './notifications.controller.js';
 import { clientCanSeeMatter } from './tasks.controller.js';
+import { notifyClientDocumentsSubmitted } from '../services/documentSubmitNotify.service.js';
+import { resolveClientMessageRecipients } from '../services/discussionRecipients.service.js';
+import { renderTemplate } from '../services/emailTemplates.service.js';
+import { sendTemplatedEmail } from '../services/emailService.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 /**
  * Document Cycle (E-05) — signed-URL upload, review, and re-upload.
@@ -30,7 +35,7 @@ import { clientCanSeeMatter } from './tasks.controller.js';
  * events) and keeps a step's document review independent of step transitions.
  */
 
-const DOCS_SUB = 'documents';
+export const DOCS_SUB = 'documents';
 const ONE_YEAR_MS = 365 * 86_400_000;
 const SIGNED_URL_TTL_MS = 15 * 60 * 1000; // 15 minutes (E05-S01)
 
@@ -47,6 +52,7 @@ const ALLOWED_CONTENT_TYPES = new Set([
   'application/json',  // .json
   'text/plain',        // .txt
   'application/zip',   // .zip
+  'application/vnd.rar', // .rar (LT #373) — the Portal types it by extension
 ]);
 
 const toISO = (ts) => {
@@ -67,6 +73,8 @@ const serialize = (doc) => {
     stepNumber: d.stepNumber ?? null,
     fileName: d.fileName ?? '',
     docType: d.docType ?? null, // #79: e.g. PAN, TAN, Address proof
+    remarks: d.remarks ?? null, // LT #384: the uploader's optional note
+    sizeBytes: d.sizeBytes ?? null, // LT #382
     contentType: d.contentType ?? '',
     status: d.status ?? 'awaiting_upload',
     rejectionRemark: d.rejectionRemark ?? null,
@@ -131,6 +139,7 @@ export async function listDocuments(req, res) {
     if (!task) return;
 
     const snap = await docsCol(taskId).get();
+    noteReads(req, 1 + Math.max(1, snap.size)); // #431: matter + documents
     let docs = snap.docs
       .map(serialize)
       .sort((a, b) => (b.uploadedAt ?? '').localeCompare(a.uploadedAt ?? ''));
@@ -164,13 +173,13 @@ export async function listDocuments(req, res) {
 export async function createSignedUploadUrl(req, res) {
   try {
     const { taskId } = req.params;
-    const { stepNumber, fileName, contentType, docType } = req.body; // shape validated by schema
+    const { stepNumber, fileName, contentType, docType, remarks } = req.body; // shape validated by schema
 
     const task = await loadAuthorizedTask(req, res, taskId);
     if (!task) return;
 
     if (!ALLOWED_CONTENT_TYPES.has(contentType)) {
-      return res.status(400).json({ message: 'Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP.' });
+      return res.status(400).json({ message: 'Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP, RAR.' });
     }
 
     const docId = randomUUID();
@@ -192,6 +201,10 @@ export async function createSignedUploadUrl(req, res) {
       stepNumber: stepNumber ?? null,
       fileName: safeName,
       docType: docType ? String(docType).trim().slice(0, 100) : null, // #79
+      // LT #384: the note typed with the upload, by staff or the client — required
+      // since 3 Dec (schema). Plain text (React escapes it), shown with the
+      // document to whoever sees it.
+      remarks: String(remarks).trim().slice(0, 500),
       contentType,
       objectPath,
       status: 'awaiting_upload',
@@ -236,9 +249,15 @@ export async function confirmUpload(req, res) {
 
     // Verify the object actually landed in storage (guards against a confirm with
     // no real upload). Best-effort: if the existence check itself errors, proceed.
+    // LT #382: the object's real size is recorded here — the browser uploads
+    // straight to storage, so this is the first time the server can know it.
+    let sizeBytes = null;
     try {
       const [exists] = await getBucket().file(doc.objectPath).exists();
       if (!exists) return res.status(409).json({ message: 'Upload not found in storage. Please retry the upload.' });
+      const [meta] = await getBucket().file(doc.objectPath).getMetadata();
+      const n = Number(meta?.size);
+      if (Number.isFinite(n) && n >= 0) sizeBytes = n;
     } catch (e) {
       logger.warn({ err: e?.message }, 'confirmUpload: storage existence check failed');
     }
@@ -261,6 +280,7 @@ export async function confirmUpload(req, res) {
       status: 'draft',
       uploadedAt: now,
       expiresAt: new Date(now.getTime() + ONE_YEAR_MS),
+      ...(sizeBytes != null ? { sizeBytes } : {}),
     }, { merge: true });
 
     await batch.commit();
@@ -278,11 +298,39 @@ export async function confirmUpload(req, res) {
 }
 
 /**
+ * A STAFF submit: one in-app notice (mirrored to email) to the reviewer — the
+ * matter's owner, else the step's assignee. Clients' submits go through
+ * notifyClientDocumentsSubmitted instead (#358). Never throws.
+ */
+async function notifyReviewerOfStaffSubmit(req, task, taskId, submitted) {
+  try {
+    let reviewer = task.assignedTo ?? null;
+    const firstStep = submitted.find((d) => d.stepNumber != null)?.stepNumber ?? null;
+    if (!reviewer && firstStep != null) {
+      const stepSnap = await db.collection('tasks').doc(taskId).collection('steps').doc(String(firstStep)).get();
+      reviewer = stepSnap.exists ? stepSnap.data().assignedTo : null;
+    }
+    if (reviewer && reviewer !== req.user.uid) {
+      const names = submitted.map((d) => d.fileName).join(', ');
+      await createNotification({
+        recipientUid: reviewer,
+        type: 'info',
+        title: submitted.length === 1 ? 'Document awaiting review' : `${submitted.length} documents awaiting review`,
+        message: `${task.clientName ?? ''} · ${task.serviceName ?? ''}: ${names}`.slice(0, 500),
+        taskId,
+      });
+    }
+  } catch (e) {
+    logger.warn({ err: e?.message }, 'submitDocuments: reviewer notification failed');
+  }
+}
+
+/**
  * #113 — POST /api/tasks/:taskId/documents/submit
  * Flips the caller's DRAFT documents to `pending_review` so the internal team can
  * review them. Optionally scoped to a step via body `{ stepNumber }`. Clients may
  * only submit their own drafts; staff may submit any on the matter. Notifies the
- * reviewer once for the whole batch (rather than per file).
+ * team once for the whole batch (rather than per file).
  */
 export async function submitDocuments(req, res) {
   try {
@@ -296,15 +344,25 @@ export async function submitDocuments(req, res) {
     const batch = db.batch();
     const submitted = [];
 
+    const missingRemarks = [];
     all.forEach((s) => {
       const d = s.data();
       if (d.status !== 'draft') return;
       // A client may only submit their OWN drafts; staff may submit any.
       if (req.user.role === 'client' && d.uploadedBy !== req.user.uid) return;
       if (stepNumber != null && d.stepNumber !== stepNumber) return;
+      // LT #384: a draft cannot be submitted without remarks (drafts uploaded
+      // before they were required get them added first).
+      if (!String(d.remarks ?? '').trim()) { missingRemarks.push(d.fileName); return; }
       batch.set(s.ref, { status: 'pending_review', submittedAt: now }, { merge: true });
       submitted.push({ id: s.id, fileName: d.fileName, stepNumber: d.stepNumber ?? null });
     });
+    if (missingRemarks.length) {
+      return res.status(409).json({
+        message: `Add remarks before submitting: ${missingRemarks.slice(0, 5).join(', ')}${missingRemarks.length > 5 ? '…' : ''}.`,
+        code: 'REMARKS_REQUIRED',
+      });
+    }
 
     if (submitted.length === 0) {
       return res.status(409).json({ message: 'No draft documents to submit.', code: 'NO_DRAFTS' });
@@ -312,26 +370,15 @@ export async function submitDocuments(req, res) {
 
     await batch.commit();
 
-    // Notify the reviewer once for the batch (matter owner, else step assignee).
-    try {
-      let reviewer = task.assignedTo ?? null;
-      const firstStep = submitted.find((d) => d.stepNumber != null)?.stepNumber ?? null;
-      if (!reviewer && firstStep != null) {
-        const stepSnap = await db.collection('tasks').doc(taskId).collection('steps').doc(String(firstStep)).get();
-        reviewer = stepSnap.exists ? stepSnap.data().assignedTo : null;
-      }
-      if (reviewer && reviewer !== req.user.uid) {
-        const names = submitted.map((d) => d.fileName).join(', ');
-        await createNotification({
-          recipientUid: reviewer,
-          type: 'info',
-          title: submitted.length === 1 ? 'Document awaiting review' : `${submitted.length} documents awaiting review`,
-          message: `${task.clientName ?? ''} · ${task.serviceName ?? ''}: ${names}`.slice(0, 500),
-          taskId,
-        });
-      }
-    } catch (e) {
-      logger.warn({ err: e?.message }, 'submitDocuments: reviewer notification failed');
+    // #358: a CLIENT's submit tells the owner + everyone on the documents'
+    // step (else the admins), one templated email each — like a client's chat
+    // message. A staff submit keeps the single in-app notice to the reviewer.
+    if (req.user.role === 'client') {
+      await notifyClientDocumentsSubmitted({
+        db, task, taskId, author: { uid: req.user.uid, role: req.user.role }, submitted,
+      }, { createNotification, renderTemplate, sendTemplatedEmail, resolveClientMessageRecipients, logger });
+    } else {
+      await notifyReviewerOfStaffSubmit(req, task, taskId, submitted);
     }
 
     res.json({ success: true, submitted: submitted.length, documents: submitted });
@@ -596,5 +643,31 @@ export async function finalizeMatterDocuments(taskId) {
     if (archived > 0) await batch.commit();
   } catch (err) {
     logger.warn({ err: err?.message, taskId }, 'finalizeMatterDocuments failed (non-fatal)');
+  }
+}
+
+/**
+ * LT #384 — PATCH /api/tasks/:taskId/documents/:docId/remarks { remarks }
+ * Add or change a DRAFT's remarks (drafts uploaded before remarks were
+ * required). The uploader on their own draft; staff on any draft. Once a
+ * document is submitted its remarks are part of the record and stay as typed.
+ */
+export async function setDocumentRemarks(req, res) {
+  try {
+    const { taskId, docId } = req.params;
+    const task = await loadAuthorizedTask(req, res, taskId);
+    if (!task) return;
+    const ref = docsCol(taskId).doc(docId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ message: 'Document not found' });
+    const doc = snap.data();
+    if (doc.status !== 'draft') return res.status(409).json({ message: 'Remarks can be changed only before the document is submitted.' });
+    const staff = ['admin', 'manager', 'team_member'].includes(req.user.role);
+    if (!staff && doc.uploadedBy !== req.user.uid) return res.status(403).json({ message: 'Forbidden' });
+    await ref.set({ remarks: req.body.remarks.trim().slice(0, 500) }, { merge: true });
+    res.json(serialize(await ref.get()));
+  } catch (err) {
+    logger.error({ err }, 'setDocumentRemarks error:');
+    res.status(500).json({ message: 'Could not save the remarks. Please try again.' });
   }
 }

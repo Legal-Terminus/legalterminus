@@ -20,9 +20,11 @@
  */
 import { db } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
-import { canCorrectFiledOn, checkFilingDate, filingDateComment, withAuthoredOrder } from '../services/gstReturnSheet.service.js';
+import { canCorrectFiledOn, filingDateComment, withAuthoredOrder } from '../services/gstReturnSheet.service.js';
 import { getCompiledById } from '../services/workflowDefinitions.service.js';
-import { gstReturnServiceKeys, gstFrequencyOf, manualFilingDatesFrom } from '../services/gstMatterTags.service.js';
+import { manualFilingDatesFrom } from '../services/gstMatterTags.service.js';
+import { familyOfTask, recurringFamilies } from '../services/recurringFamilies.service.js';
+import { checkRecurringFilingDate, recurringFrequencyOf } from '../services/recurringMatters.service.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -35,13 +37,16 @@ export async function saveFilingDate(req, res) {
     const taskRef = db.collection('tasks').doc(taskId);
     const first = await taskRef.get();
     if (!first.exists) return res.status(404).json({ message: 'Matter not found' });
-    // Read outside the transaction: the sheet's linked services, the client only
-    // when it decides monthly vs quarterly (the bounds depend on the period), and
-    // when manual dates began (the "from" of an older task's history line).
-    const [linkedServices, frequency, compiled, manualFrom] = await Promise.all([
-      gstReturnServiceKeys(), gstFrequencyOf(first.data()),
+    // Any recurring matter (GST or another service, LT #398–#402). Read outside
+    // the transaction: its service's rules, monthly vs quarterly (the bounds
+    // depend on the period), and — for GST — when entered dates began (the
+    // "from" of an older task's history line).
+    const family = familyOfTask(first.data(), await recurringFamilies());
+    if (!family) return res.status(400).json({ message: 'Filing dates are kept only on matters that repeat on a schedule, such as GST returns.' });
+    const [frequency, compiled, manualFrom] = await Promise.all([
+      recurringFrequencyOf(first.data(), family),
       getCompiledById(first.data().workflowDefinitionId).catch(() => null),
-      manualFilingDatesFrom(),
+      family.legacyFilingDates ? manualFilingDatesFrom() : null,
     ]);
 
     const out = await db.runTransaction(async (tx) => {
@@ -52,7 +57,7 @@ export async function saveFilingDate(req, res) {
       // Matched in the service's authored order, exactly as the tags and the sheet are.
       const steps = withAuthoredOrder(stepDocs.map((d) => d.data()), compiled?.definition?.steps);
       if (!canCorrectFiledOn(req.user, task, steps)) throw fail(403, 'Only staff working on this matter can save its filing dates.');
-      const check = checkFilingDate({ task, steps, stepNumber, date, frequency, linkedServices, manualFrom });
+      const check = checkRecurringFilingDate({ task, steps, stepNumber, date, frequency, family, manualFrom });
       if (!check.ok) throw fail(check.status, check.message);
       if (check.from === check.to) return { form: check.form, date: check.to, changed: false };
 

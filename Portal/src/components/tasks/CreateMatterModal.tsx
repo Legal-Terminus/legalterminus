@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { X, Search, Plus, AlertCircle, Loader2 } from 'lucide-react';
 import { assignServiceToClient } from '../../api/tasks';
-import { getAllUsers, displayName } from '../../api/users';
-import { getServiceCatalog } from '../../api/services';
+import { getPickableUsers, displayName } from '../../api/users';
+import { getServiceCatalog, getRecurringServices } from '../../api/services';
 import { getWorkflowDefinitions } from '../../api/workflowDefinitions';
 import { PAYMENT_MODES } from '../../lib/paymentModes';
 import { parseCcEmails, validateCcEmails } from '../../lib/ccEmails';
+import { useToast } from '../common/toastContext';
+import { indiaDate, periodOptions } from '@shared/workflows/gstReturns.js';
 
 /**
  * Create Matter (E11-S01) — a modal launched from the Matters page. Pick a client
@@ -33,6 +35,9 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
   const [paymentDescription, setPaymentDescription] = useState(''); // #147
   const [professionalUid, setProfessionalUid] = useState(''); // #85
   const [recurrence, setRecurrence] = useState<'' | 'monthly' | 'quarterly'>(''); // #167
+  // LT #385: GST return services only — start from an earlier month / quarter.
+  const [gstStartPeriod, setGstStartPeriod] = useState('');
+  const toast = useToast();
   // #104: the matter's organisation follows the chosen client's profile until
   // staff type in the box (a client may have several orgs); from then on it is
   // whatever they typed. `organisation` (below) is that derived value — there
@@ -46,9 +51,10 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
 
   // Clients for the picker.
   const { data: users = [], isLoading: usersLoading } = useQuery({
-    queryKey: ['portalUsers', 'all'],
-    queryFn: getAllUsers,
-    staleTime: 60_000,
+    queryKey: ['portalUsers', 'picker'],
+    // #431: picker fields from a server-side cache, not every full user document.
+    queryFn: getPickableUsers,
+    staleTime: 5 * 60_000,
   });
   // #179: a matter can be raised under a PROFESSIONAL's name as well as a
   // client's — some work is managed for the professional rather than an end
@@ -98,6 +104,33 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [catalog, defs]);
 
+  // LT #385 / #386 / #398–#402: the services that repeat per period — GST
+  // returns (the services its sheet links) and any service set to repeat.
+  const { data: recurringServices = [] } = useQuery({
+    queryKey: ['recurring-services'],
+    queryFn: getRecurringServices,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const recurringService = serviceKey ? recurringServices.find((r) => r.serviceKeys.includes(serviceKey)) ?? null : null;
+  const isGstService = !!recurringService;
+  const isGst = recurringService?.id === 'gst';
+  // Monthly or quarterly, by the server's rule: a service with a fixed frequency
+  // keeps it; else the "Repeats" picked, (GST) a quarterly service, the client's
+  // setting, else monthly.
+  const gstFrequency: 'monthly' | 'quarterly' = (recurringService && recurringService.frequency !== 'client' ? recurringService.frequency : null)
+    || recurrence
+    || (isGst && /quarter/i.test(`${serviceKey} ${services.find((s) => s.key === serviceKey)?.displayName ?? ''}`) ? 'quarterly' : null)
+    || ((isGst ? selectedClient?.gstReturnFrequency : selectedClient?.recurring?.[recurringService?.id ?? '']?.frequency) === 'quarterly' ? 'quarterly' : 'monthly');
+  const kindLabel = isGst ? 'GST return' : (recurringService?.label ?? '');
+  const [today] = useState(() => indiaDate());
+  const periodChoices = useMemo(
+    () => (isGstService ? periodOptions(gstFrequency, today) as { key: string; title: string; label: string }[] : []),
+    [isGstService, gstFrequency, today],
+  );
+  // A choice made for one frequency is dropped when it no longer applies.
+  const startPeriod = periodChoices.some((p) => p.key === gstStartPeriod) ? gstStartPeriod : '';
+
   const create = useMutation({
     mutationFn: () => {
       const svc = services.find((s) => s.key === serviceKey)!;
@@ -108,6 +141,8 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
         paymentStatus,
         ...(professionalUid ? { professionalUid } : {}),
         ...(recurrence ? { recurrence } : {}), // #167
+        // LT #385: the first choice is the period being filed now — the usual single matter.
+        ...(isGstService && startPeriod && startPeriod !== periodChoices[0]?.key ? { gstStartPeriod: startPeriod } : {}),
         ...(showAmounts ? {
           totalCost: Number(totalCost) || undefined,
           amountReceived: Number(amountReceived) || 0,
@@ -118,6 +153,13 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
     },
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      // LT #385: several matters at once — say how many, and any period left out.
+      if (created?.created && created.created.length) {
+        const n = created.created.length;
+        toast.success(`${n} ${kindLabel} matter${n === 1 ? '' : 's'} created: ${created.created[0].period} to ${created.created[n - 1].period}.`
+          + (created.skipped?.length ? ` Already existed: ${created.skipped.join(', ')}.` : ''));
+        if (created.message) toast.error(created.message);
+      }
       onClose();
       // #211: open what was just created. The dialog used to close and leave the
       // user on the list, hunting for the new row — when the very next thing
@@ -279,11 +321,12 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
 
           {/* Service picker */}
           <div>
-            <label className="block text-sm font-medium text-ink-soft mb-1.5">Service</label>
+            <label htmlFor="create-matter-service" className="block text-sm font-medium text-ink-soft mb-1.5">Service</label>
             {services.length === 0 ? (
               <p className="text-sm text-ink-muted">No services with a configured workflow are available yet.</p>
             ) : (
               <select
+                id="create-matter-service"
                 value={serviceKey}
                 onChange={(e) => setServiceKey(e.target.value)}
                 className="input-field w-full"
@@ -331,12 +374,47 @@ export default function CreateMatterModal({ onClose, initialClientUid }: {
               <option value="monthly">Monthly</option>
               <option value="quarterly">Quarterly</option>
             </select>
-            {recurrence && (
+            {recurrence && !isGstService && (
               <p className="mt-1 text-xs text-ink-faint">
                 You&apos;ll be reminded when the next one is due and can create it in one click. Stops after a year.
               </p>
             )}
+            {recurrence && isGstService && (
+              <p className="mt-1 text-xs text-ink-faint">
+                From next {gstFrequency === 'quarterly' ? 'quarter' : 'month'}, this client&apos;s {kindLabel} matter is created automatically on the 1st,
+                and the client is emailed for the data. Stop it any time from the matter.
+              </p>
+            )}
           </div>
+
+          {/* LT #385: GST returns for earlier periods — one matter per period up to now. */}
+          {isGstService && periodChoices.length > 0 && (
+            <div>
+              <label htmlFor="gst-start-period" className="block text-sm font-medium text-ink-soft mb-1.5">
+                Starting {gstFrequency === 'quarterly' ? 'quarter' : 'month'}
+              </label>
+              <select
+                id="gst-start-period"
+                value={startPeriod || periodChoices[0].key}
+                onChange={(e) => setGstStartPeriod(e.target.value)}
+                className="input-field w-full"
+              >
+                {periodChoices.map((p, i) => (
+                  <option key={p.key} value={p.key}>{p.label}{i === 0 ? ' (current)' : ''}</option>
+                ))}
+              </select>
+              {startPeriod && startPeriod !== periodChoices[0].key && (
+                <p className="mt-1 text-xs text-ink-faint" data-testid="gst-period-count">
+                  {(() => {
+                    const n = periodChoices.findIndex((p) => p.key === startPeriod) + 1;
+                    return `${n} matters will be created, one for each ${gstFrequency === 'quarterly' ? 'quarter' : 'month'} from `
+                      + `${periodChoices[n - 1].title} to ${periodChoices[0].title}. Periods the client already has a matter for are skipped. `
+                      + 'Only the first needs approval; the payment above applies to the first.';
+                  })()}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Payment (#51) */}
           <div>

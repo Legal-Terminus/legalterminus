@@ -1,5 +1,6 @@
 import { validateCondition } from './conditions.js';
 import { validateForm } from './forms.js';
+import { validateRecordFields } from './recordFields.js';
 import { validateDueRule } from './dueRules.js';
 /**
  * Workflow Definition Schema (v1) — the DATA shape of a workflow, stored in the
@@ -259,6 +260,8 @@ export function validateDefinition(def) {
     // be filled in is refused when the workflow is saved, rather than when a
     // client opens the step and finds a broken page.
     for (const e of validateForm(s.form)) errors.push(`step ${s.stepNumber}: ${e}`);
+    // Story 48.9: values staff record on the task.
+    errors.push(...validateRecordFields(s.recordFields, `step ${s.stepNumber}`));
     // E01-S35-1: a due rule that could never resolve leaves the step with no
     // deadline at all, which nobody notices until it is late. Refuse it here.
     const dueErr = validateDueRule(s.dueRule);

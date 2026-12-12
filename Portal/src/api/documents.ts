@@ -20,6 +20,8 @@ export interface TaskDocument {
   stepNumber: number | null;
   fileName: string;
   docType: string | null; // #79: e.g. PAN, TAN, Address proof
+  /** LT #384: the uploader's optional note, shown with the document. */
+  remarks?: string | null;
   contentType: string;
   status: DocumentStatus;
   rejectionRemark: string | null;
@@ -47,8 +49,9 @@ export const ALLOWED_DOC_TYPES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx (#77)
   'application/vnd.ms-excel', // .xls (#77)
   'text/csv', 'application/json', 'text/plain', 'application/zip', // #219
+  'application/vnd.rar', // #373
 ];
-export const ALLOWED_DOC_EXT = '.pdf,.jpg,.jpeg,.png,.docx,.xlsx,.xls,.csv,.json,.txt,.zip';
+export const ALLOWED_DOC_EXT = '.pdf,.jpg,.jpeg,.png,.docx,.xlsx,.xls,.csv,.json,.txt,.zip,.rar';
 export const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
 /** MIME by extension — the fallback when the browser gives an empty/wrong
@@ -65,11 +68,14 @@ const EXT_TO_MIME: Record<string, string> = {
   json: 'application/json',
   txt: 'text/plain',
   zip: 'application/zip',
+  rar: 'application/vnd.rar', // #373
 };
 
 /** #219: browsers disagree on these (Windows reports a .csv as Excel and a .zip
- *  as application/x-zip-compressed), so they are always typed by extension. */
-const TYPED_BY_EXTENSION = new Set(['csv', 'json', 'txt', 'zip']);
+ *  as application/x-zip-compressed), so they are always typed by extension.
+ *  #373: .rar too — browsers report it as application/x-rar-compressed, as
+ *  application/vnd.rar, or not at all. */
+const TYPED_BY_EXTENSION = new Set(['csv', 'json', 'txt', 'zip', 'rar']);
 
 /** Prefer the browser's MIME if it's on the allow-list; otherwise resolve from
  *  the file extension. Returns '' when neither is recognized. */
@@ -99,9 +105,10 @@ export function uploadDocument(
   file: File,
   stepNumber?: number,
   docType?: string,
+  remarks?: string,
 ): Promise<TaskDocument> {
   // An upload in flight holds off the app's automatic new-version reload (lib/updateGuard.ts).
-  return whileBusy(() => uploadDocumentNow(taskId, file, stepNumber, docType));
+  return whileBusy(() => uploadDocumentNow(taskId, file, stepNumber, docType, remarks));
 }
 
 async function uploadDocumentNow(
@@ -109,6 +116,7 @@ async function uploadDocumentNow(
   file: File,
   stepNumber?: number,
   docType?: string,
+  remarks?: string,
 ): Promise<TaskDocument> {
   if (file.size > MAX_DOC_BYTES) {
     throw new Error('File is too large (max 10MB).');
@@ -117,13 +125,13 @@ async function uploadDocumentNow(
   // effective content type from the extension so those still upload (#77).
   const contentType = effectiveContentType(file);
   if (!ALLOWED_DOC_TYPES.includes(contentType)) {
-    throw new Error('Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP.');
+    throw new Error('Unsupported file type. Allowed: PDF, JPG, PNG, DOCX, XLSX, XLS, CSV, JSON, TXT, ZIP, RAR.');
   }
 
   // Step 1 — signed PUT URL + a pre-created metadata doc.
   const { docId, signedUrl } = await apiFetch<SignedUploadResponse>(
     `/api/tasks/${taskId}/documents/signed-upload-url`,
-    { method: 'POST', body: JSON.stringify({ stepNumber, fileName: file.name, contentType, docType: docType?.trim() || undefined }) },
+    { method: 'POST', body: JSON.stringify({ stepNumber, fileName: file.name, contentType, docType: docType?.trim() || undefined, remarks: remarks?.trim() || undefined }) },
   );
 
   // Step 2 — PUT the bytes straight to storage (no backend bandwidth). The
@@ -268,3 +276,7 @@ export async function downloadDocumentsZip(
   }
   return { ok, failed };
 }
+
+/** LT #384: add or change a draft's remarks (required before it can be submitted). */
+export const setDocumentRemarks = (taskId: string, docId: string, remarks: string) =>
+  apiFetch<TaskDocument>(`/api/tasks/${taskId}/documents/${docId}/remarks`, { method: 'PATCH', body: JSON.stringify({ remarks }) });

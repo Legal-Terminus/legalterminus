@@ -262,7 +262,7 @@ export default function WebsiteOrdersPage() {
     queryFn: ({ pageParam }) => getWebsiteOrders(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000, // #431: was 30 s
   });
   const orders = data?.pages.flatMap((p) => p.data) ?? [];
   const refresh = () => qc.invalidateQueries({ queryKey: WEBSITE_ORDERS_KEY });

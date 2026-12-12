@@ -1,6 +1,6 @@
 import { logger } from '../config/logger.js';
 import {
-  TEMPLATE_DEFS, getEmailTemplates, saveEmailTemplates,
+  allTemplateDefs, getEmailTemplates, saveEmailTemplates,
   COMPLETION_MARKETING_DEFAULT, MARKETING_LIMITS, getCompletionMarketing, saveCompletionMarketing,
 } from '../services/emailTemplates.service.js';
 
@@ -14,8 +14,9 @@ export async function getEmailTemplatesSettings(req, res) {
   try {
     const templates = await getEmailTemplates();
     const defs = Object.fromEntries(
-      Object.entries(TEMPLATE_DEFS).map(([k, d]) => [k, {
+      Object.entries(await allTemplateDefs()).map(([k, d]) => [k, {
         label: d.label, audience: d.audience, description: d.description, placeholders: d.placeholders,
+        ...(d.service ? { service: d.service } : {}),
         default: { subject: d.subject, body: d.body },
       }]),
     );

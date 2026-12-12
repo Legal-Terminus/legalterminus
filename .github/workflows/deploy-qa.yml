@@ -325,6 +325,25 @@ jobs:
         if: steps.changes.outputs.frontend == 'true'
         run: node MobileApp/scripts/app-links.mjs qa Frontend/dist
 
+      - name: 🛡️ Deploy Firestore rules and indexes
+        # Rules and indexes are code (firestore.rules, firestore.indexes.json) and
+        # ship with every deploy, so the database never runs rules the repo no longer
+        # has. Weekly maintenance 2026-12-06 (M-19): until then no pipeline deployed
+        # them and the live rules stayed at 2026-10-04 while the repo moved on.
+        # firebase.qa.json names database qa-data, so this cannot touch the live (default) database.
+        # Idempotent: unchanged rules are not re-released. Without --force an index
+        # that exists only in the database is reported, never deleted.
+        # Runs whenever this run deploys anything (a release tag deploys all three).
+        # firebase-tools is pinned to a major: multi-database support is what keeps the
+        # QA run on qa-data.
+        if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.portal == 'true' || steps.changes.outputs.frontend == 'true'
+        run: |
+          npm install -g firebase-tools@15
+          ACCESS_TOKEN=$(gcloud auth print-access-token)
+          firebase deploy --only firestore:rules,firestore:indexes --config firebase.qa.json \
+            --project=${{ secrets.FIREBASE_QA_PROJECT_ID }} \
+            --non-interactive --token="$ACCESS_TOKEN"
+
       - name: 🔥 Install Firebase CLI
         if: steps.changes.outputs.frontend == 'true'
         run: npm install -g firebase-tools

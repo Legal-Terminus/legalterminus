@@ -43,6 +43,10 @@ export const taskCreateSchema = z.object({
   // the field would be silently stripped and every such deadline would fall
   // back to a duration.
   anchorDate: z.string().trim().max(30).optional(),
+  // LT #385: start a GST return client's matters from an earlier period — a
+  // period key ('2026-07' monthly, '2026-27-Q1' quarterly). The server checks it
+  // against the periods it offers; one matter is created per period up to now.
+  gstStartPeriod: z.string().trim().regex(/^\d{4}-(\d{2}|\d{2}-Q[1-4])$/, 'Choose a starting period from the list.').optional(),
 }).strict().refine(
   (b) => b.paymentStatus === 'not_paid' || typeof b.amountReceived === 'number',
   { message: 'amountReceived is required for part/full payment', path: ['amountReceived'] },
@@ -165,6 +169,13 @@ export const signedUploadUrlSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   contentType: z.string().trim().min(1).max(120),
   docType: z.string().trim().max(100).optional(), // #79: e.g. PAN, TAN, Address proof
+  // LT #384 (firm, 3 Dec): remarks are REQUIRED with every upload (they were optional).
+  remarks: z.string().trim().min(1, 'Please add remarks for this document.').max(500),
+}).strict();
+
+// LT #384: add or change the remarks of a draft (one uploaded before remarks were required).
+export const documentRemarksSchema = z.object({
+  remarks: z.string().trim().min(1, 'Please add remarks for this document.').max(500),
 }).strict();
 
 // POST /api/tasks/:taskId/documents/:docId/confirm
@@ -242,6 +253,17 @@ export const messageUpdateSchema = z.object({
 // date a GSTR-1 / GSTR-3B return was filed. A real calendar date, or null to
 // remove the saved date. The matter decides the allowed range
 // (not before its period ended, not in the future) — checked in the handler.
+// LT #369: the admin's remark on a matter (Master Sheet). Blank clears it.
+export const adminRemarksSchema = z.object({
+  adminRemarks: z.string().trim().max(2000, 'Keep the remarks under 2,000 characters.'),
+}).strict();
+
+// LT #368: mark a matter Audited (true) or Un-audited (false).
+export const auditSchema = z.object({ audited: z.boolean() }).strict();
+
+// LT #386: stop (false) or resume (true) the automatic creation of the client's GST return matters.
+export const gstAutoCreationSchema = z.object({ on: z.boolean() }).strict();
+
 export const filedOnCorrectionSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date as YYYY-MM-DD.")
     .refine((v) => {
@@ -250,4 +272,12 @@ export const filedOnCorrectionSchema = z.object({
       return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
     }, "Enter a valid date.")
     .nullable(),
+}).strict();
+
+// Story 48.9 (LT #398, 12 Dec): PUT /api/tasks/:taskId/steps/:stepNumber/values.
+// Shape only; which keys a task takes and what a date must be are checked
+// against the task's recordFields (shared/workflows/recordFields.js).
+export const recordedValuesSchema = z.object({
+  values: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/), z.string().max(100).nullable())
+    .refine((v) => Object.keys(v).length >= 1 && Object.keys(v).length <= 6, 'Send one to six values.'),
 }).strict();

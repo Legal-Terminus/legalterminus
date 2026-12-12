@@ -1,9 +1,11 @@
+import { useRef } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { MAX_RECORD_FIELDS, recordFieldKey } from '@shared/workflows/recordFields.js';
 import CollapsibleSection from '../common/CollapsibleSection';
 import { outcomeColor } from '../../workflows/machineToGraph';
 import { stepOptionLabel } from './stepEditorVocab';
 import { inputCls, OUTCOME_TYPES } from './stepEditorVocab';
-import type { PhaseDef, StepDescription, WorkflowStepDef } from '../../api/workflowDefinitions';
+import type { PhaseDef, RecordField, StepDescription, WorkflowStepDef } from '../../api/workflowDefinitions';
 
 /**
  * Story 24.4 — the per-step sub-editors, extracted verbatim from
@@ -149,6 +151,77 @@ export function StepChecklistEditor({ step, onPatch }: {
               </button>
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Story 48.9 (LT #398, 12 Dec): the values staff record on this task — a date or
+ * a short text (a PR / acknowledgement number). Required ones must be entered
+ * before the task is completed. A saved value's key never changes, so renaming
+ * a field keeps the values already recorded on open matters.
+ */
+export function StepRecordFieldsEditor({ step, onPatch }: {
+  step: WorkflowStepDef;
+  onPatch: (next: Partial<WorkflowStepDef>) => void;
+}) {
+  const list = step.recordFields ?? [];
+  // Keys that existed when the editor opened belong to saved values: fixed.
+  const savedKeys = useRef(new Set(list.map((f) => f.key)));
+  const commit = (next: RecordField[]) => onPatch({ recordFields: next.length ? next : undefined });
+  const uniqueKey = (label: string, others: RecordField[]) => {
+    const base = recordFieldKey(label || 'value');
+    let k = base;
+    for (let n = 2; others.some((o) => o.key === k); n += 1) k = `${base.slice(0, 36)}_${n}`;
+    return k;
+  };
+  const update = (i: number, p: Partial<RecordField>) => commit(list.map((f, j) => {
+    if (j !== i) return f;
+    const next = { ...f, ...p };
+    if (p.label !== undefined && !savedKeys.current.has(f.key)) next.key = uniqueKey(p.label, list.filter((_, x) => x !== i));
+    return next;
+  }));
+  const add = () => commit([...list, { key: uniqueKey(`value ${list.length + 1}`, list), label: '', type: 'text' }]);
+  const remove = (i: number) => commit(list.filter((_, j) => j !== i));
+
+  return (
+    <div className="rounded-lg border border-hairline p-3" data-testid="record-fields-editor">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Values to record</p>
+        {list.length < MAX_RECORD_FIELDS && (
+          <button onClick={add} className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline min-h-11">
+            <Plus className="w-3.5 h-3.5" /> Add value
+          </button>
+        )}
+      </div>
+      {list.length === 0 ? (
+        <p className="text-xs text-ink-muted">None. Add a date or a number staff enter on this task, such as a filing date or a PR number.</p>
+      ) : (
+        <div className="space-y-2">
+          {list.map((f, i) => (
+            // Index key: the key of a new value follows its name while typed.
+            <div key={i} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                className={`flex-1 min-w-0 ${inputCls}`} value={f.label} maxLength={60}
+                onChange={(e) => update(i, { label: e.target.value })}
+                placeholder="Name, e.g. PR No. of Salary Filing" aria-label={`Value ${i + 1} name`}
+              />
+              <select className={`${inputCls} sm:w-28`} value={f.type} onChange={(e) => update(i, { type: e.target.value as RecordField['type'] })} aria-label={`Value ${i + 1} type`}>
+                <option value="text">Text</option>
+                <option value="date">Date</option>
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-xs text-ink-muted min-h-11">
+                <input type="checkbox" className="h-4 w-4" checked={!!f.required} onChange={(e) => update(i, { required: e.target.checked || undefined })} aria-label={`Value ${i + 1} required`} />
+                Required
+              </label>
+              <button onClick={() => remove(i)} className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-md text-ink-muted hover:text-red-700 hover:bg-red-50" title="Remove value" aria-label={`Remove value ${i + 1}`}>
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+          <p className="text-xs text-ink-faint">Staff enter these on the matter. A required value must be entered before the task can be completed. Worksheets can be filled from them.</p>
         </div>
       )}
     </div>

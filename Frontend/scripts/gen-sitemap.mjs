@@ -13,6 +13,7 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { blogRoutes } from './blog-routes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://legalterminus.com';
@@ -25,8 +26,15 @@ const indexable = Object.entries(SEO_META)
   .sort();
 
 const today = new Date().toISOString().slice(0, 10);
-const urls = indexable
-  .map((r) => `  <url><loc>${SITE}${r === '/' ? '/' : r}</loc><lastmod>${today}</lastmod></url>`)
+// Every blog post, with its own date (2026-11-30): a post the firm publishes is
+// listed by the same build that deploys it.
+const blog = await blogRoutes();
+const entries = [
+  ...indexable.map((r) => ({ route: r, lastmod: today })),
+  ...blog.map((b) => ({ route: b.route, lastmod: b.lastmod ?? today })),
+];
+const urls = entries
+  .map((e) => `  <url><loc>${SITE}${e.route === '/' ? '/' : e.route}</loc><lastmod>${e.lastmod}</lastmod></url>`)
   .join('\n');
 
 await writeFile(
@@ -41,4 +49,4 @@ await writeFile(
   'utf8',
 );
 
-console.log(`[sitemap] ${indexable.length} urls`);
+console.log(`[sitemap] ${entries.length} urls (${blog.length} blog posts)`);

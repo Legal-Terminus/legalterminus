@@ -11,7 +11,50 @@ export interface CatalogService {
   category: string;
   categoryId: string;
   active: boolean;
+  /** LT #398–#403: how the service repeats per period (null = it does not). */
+  recurring?: ServiceRecurring | null;
 }
+
+/** A service's repeat setting (backend `serviceRecurringSchema`). */
+/** LT #400 (8 Dec): one task that takes a filing date, and the name it is shown with. */
+export interface FilingTag { step: number; label: string }
+
+export interface ServiceRecurring {
+  frequency: 'monthly' | 'quarterly' | 'client';
+  /** Older settings: one task, shown as "Filing". */
+  filingStep?: number | null;
+  filingSteps?: FilingTag[];
+  reminderDay?: number | null;
+  /** LT #403 (12 Dec): or this many days after the matter opens. */
+  reminderAfterDays?: number | null;
+  dueKeys?: string[];
+}
+
+/** A service that repeats per period (GST first) — GET /api/service-config/recurring. */
+export interface RecurringService {
+  id: string;
+  label: string;
+  serviceKeys: string[];
+  frequency: 'monthly' | 'quarterly' | 'client';
+  filingSteps: FilingTag[];
+  reminderDay: number | null;
+  reminderAfterDays: number | null;
+  dueKeys: string[];
+}
+
+export const getRecurringServices = () =>
+  apiFetch<{ services: RecurringService[] }>('/api/service-config/recurring').then((r) => r.services);
+
+/** Make a service repeat per period, or stop it (`frequency: null`). Admin. */
+export const saveServiceRecurring = (
+  categoryId: string,
+  key: string,
+  body: { frequency: ServiceRecurring['frequency'] | null; filingSteps?: FilingTag[]; reminderDay?: number | null; reminderAfterDays?: number | null; dueKeys?: string[] },
+) =>
+  apiFetch<{ key: string; recurring: ServiceRecurring | null }>(
+    `/api/service-config/${categoryId}/${encodeURIComponent(key)}/recurring`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  );
 
 interface ServiceConfigResponse {
   services: Record<string, CatalogService>;

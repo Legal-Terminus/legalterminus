@@ -86,3 +86,16 @@ export const TINY_PDF = Buffer.from(
 export function pdfFile(label: string) {
   return { name: `e2e-${label}-${Date.now()}.pdf`, mimeType: 'application/pdf', buffer: TINY_PDF };
 }
+
+type UploadFile = { name: string; mimeType: string; buffer: Buffer };
+/**
+ * LT #384 (3 Dec): Documents takes files first, then REQUIRED Remarks, then
+ * Upload. Picks the file(s), types the remarks and presses Upload.
+ */
+export async function uploadViaPanel(page: Page, files: UploadFile | UploadFile[], remarks = 'E2E upload') {
+  await page.locator('input[type="file"]').first().setInputFiles(files);
+  await page.getByRole('textbox', { name: /^Remarks/ }).fill(remarks);
+  await page.getByRole('button', { name: /^Upload (file|\d+ files)$/ }).click();
+  // Done when the chosen-files list has cleared (the file name also shows there while it uploads).
+  await expect(page.getByRole('list', { name: 'Files to upload' })).toHaveCount(0, { timeout: 60_000 });
+}

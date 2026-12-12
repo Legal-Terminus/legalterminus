@@ -47,7 +47,7 @@ export default function CouponsPage() {
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const coupons = data?.pages.flatMap((p) => p.data) ?? [];
-  const { data: products } = useQuery({ queryKey: PRICING_QUERY_KEY, queryFn: getPricing, staleTime: 60_000 });
+  const { data: products } = useQuery({ queryKey: PRICING_QUERY_KEY, queryFn: getPricing, staleTime: 5 * 60_000 /* #431: reference data */ });
   const names = Object.fromEntries((products ?? []).map((p) => [p.key, p.label]));
   const refresh = () => qc.invalidateQueries({ queryKey: COUPONS_KEY });
 

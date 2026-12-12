@@ -6,7 +6,7 @@
  * whatever the address — so neither the body, the status nor the response time
  * says whether an account exists. The work runs after the reply.
  */
-import { admin, db } from '../config/firebase.js';
+import { getAuth, db } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
 import { canAssignRole } from '../config/roles.js';
 import { sendNotificationEmail } from '../services/emailService.js';
@@ -29,7 +29,7 @@ const accepted = (res) => res.status(202).json({ success: true });
 const resolveMember = async (email) => {
   let record;
   try {
-    record = await admin.auth().getUserByEmail(email);
+    record = await getAuth().getUserByEmail(email);
   } catch {
     return null;
   }

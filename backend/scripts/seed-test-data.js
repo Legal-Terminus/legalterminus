@@ -1,4 +1,5 @@
-import admin from 'firebase-admin';
+import { initializeApp, cert } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
 import dotenv from 'dotenv';
@@ -26,12 +27,12 @@ if (!serviceAccount.project_id || !serviceAccount.private_key) {
   process.exit(1);
 }
 
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount),
+initializeApp({
+  credential: cert(serviceAccount),
   projectId: serviceAccount.project_id,
 });
 
-const db = admin.firestore();
+const db = getFirestore();
 const now = new Date().toISOString();
 
 async function seedTestData() {

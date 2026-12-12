@@ -68,8 +68,12 @@ export const assignServiceToClient = (input: {
   paymentMode?: string;
   paymentDescription?: string; // #147: note on how the payment was received
   professionalUid?: string; // #85: optional handling professional (staff UID)
+  recurrence?: 'monthly' | 'quarterly'; // #167 (on a GST return service: the client's GST schedule, LT #386)
+  /** LT #385: GST return service only — create one matter per period from this one up to now. */
+  gstStartPeriod?: string;
 }) =>
-  apiFetch<Task>('/api/tasks', { method: 'POST', body: JSON.stringify(input) });
+  apiFetch<Task & { created?: { id: string; period: string; status: string }[]; skipped?: string[]; message?: string }>(
+    '/api/tasks', { method: 'POST', body: JSON.stringify(input) });
 
 /** Set/clear the handling professional on a matter (#85). Admin/manager, or the
  *  matter's assigned member. Pass null to clear. */
@@ -144,6 +148,8 @@ export const archiveTask = (id: string) =>
 
 /** An entry in a matter's activity thread (from the events audit subcollection). */
 export interface TaskEvent {
+  /** #431: present from the API since the `since` reads; used to merge them. */
+  id?: string;
   type: string;
   comment: string | null;
   fromStep: number | null;
@@ -154,8 +160,24 @@ export interface TaskEvent {
 }
 
 /** Activity thread for a matter — who did what, when, with comments. */
-export const getTaskEvents = async (taskId: string): Promise<TaskEvent[]> =>
-  (await apiFetch<{ data: TaskEvent[] }>(`/api/tasks/${taskId}/events`)).data;
+export const getTaskEvents = async (taskId: string, since?: string): Promise<TaskEvent[]> =>
+  (await apiFetch<{ data: TaskEvent[] }>(
+    `/api/tasks/${taskId}/events${since ? `?since=${encodeURIComponent(since)}` : ''}`,
+  )).data;
+
+/**
+ * #431: the history is append-only, so after the first load only entries from the
+ * newest one on are read (`since`, inclusive) and merged by id. Falls back to a
+ * full read when the cache has no ids or no times.
+ */
+export async function getTaskEventsIncremental(taskId: string, cached: TaskEvent[] | undefined): Promise<TaskEvent[]> {
+  const last = cached?.length ? cached[cached.length - 1] : undefined;
+  if (!cached || !last?.at || cached.some((e) => !e.id)) return getTaskEvents(taskId);
+  const fresh = await getTaskEvents(taskId, last.at);
+  const seen = new Set(cached.map((e) => e.id));
+  const added = fresh.filter((e) => e.id && !seen.has(e.id));
+  return added.length ? [...cached, ...added] : cached;
+}
 
 /** Assign (or clear, with null) a whole matter to a staff user. Routes its active step too. */
 export const assignMatter = (taskId: string, assignedTo: string | null) =>
@@ -258,6 +280,20 @@ export const saveFilingDate = (taskId: string, stepNumber: number, date: string 
   apiFetch<{ stepNumber: number; form: string; date: string | null; previous?: string | null; changed: boolean }>(
     `/api/tasks/${taskId}/steps/${stepNumber}/filed-on`,
     { method: 'PUT', body: JSON.stringify({ date }) },
+  );
+
+/** LT #369: the admin's remarks on a matter (Master Sheet). Blank clears them. */
+export const saveAdminRemarks = (taskId: string, adminRemarks: string) =>
+  apiFetch<{ taskId: string; adminRemarks: string | null; adminRemarksAt: string }>(
+    `/api/tasks/${taskId}/admin-remarks`,
+    { method: 'PUT', body: JSON.stringify({ adminRemarks }) },
+  );
+
+/** LT #368: mark a matter Audited (only once fully paid) or Un-audited. Admin only. */
+export const saveAudit = (taskId: string, audited: boolean) =>
+  apiFetch<{ taskId: string; auditStatus: 'audited' | 'unaudited'; auditedAt?: string | null; auditedByName?: string | null; changed: boolean }>(
+    `/api/tasks/${taskId}/audit`,
+    { method: 'PUT', body: JSON.stringify({ audited }) },
   );
 
 /* ── #167: recurring matters ──────────────────────────────────────────────── */
@@ -364,3 +400,27 @@ export const saveFormStep = (
     `/api/tasks/${taskId}/form/${stepNumber}`,
     { method: 'PUT', body: JSON.stringify({ answers, submit }) },
   );
+
+/** LT #386: stop (false) or resume (true) automatic creation of the client's GST return matters. Admin / manager. */
+/** Story 48.9 (LT #398): save values staff record on a task; null removes one. */
+export const saveRecordedValues = (taskId: string, stepNumber: number, values: Record<string, string | null>) =>
+  apiFetch<{ stepNumber: number; values: Record<string, string>; changed: boolean }>(
+    `/api/tasks/${taskId}/steps/${stepNumber}/values`,
+    { method: 'PUT', body: JSON.stringify({ values }) },
+  );
+
+export const setGstAutoCreation = (taskId: string, on: boolean) =>
+  apiFetch<{ gstAutoCreation: 'monthly' | 'quarterly' | null }>(
+    `/api/tasks/${taskId}/gst-auto-creation`,
+    { method: 'PUT', body: JSON.stringify({ on }) },
+  );
+
+/** #431: opaque fingerprints of a matter's parts; a part is reloaded only when its value changes. */
+export interface TaskVersion {
+  matter: string;
+  events: string;
+  documents: string;
+  messages: string;
+}
+
+export const getTaskVersion = (taskId: string) => apiFetch<TaskVersion>(`/api/tasks/${taskId}/version`);

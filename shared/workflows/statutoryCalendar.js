@@ -24,7 +24,7 @@
  */
 
 /** How a statutory date is expressed. */
-export const RULE_KINDS = ['day_of_month', 'fixed_date', 'anchor_offset'];
+export const RULE_KINDS = ['day_of_month', 'fixed_date', 'anchor_offset', 'month_end_after'];
 
 /**
  * Platform defaults. Deliberately a small, uncontroversial set: these are the
@@ -39,9 +39,15 @@ export const DEFAULT_CALENDAR = {
   // (Jul–Sep) gives 13 and 24 October. The dates the firm gave on the issue.
   gstr1_qtr: { label: 'GSTR-1 (quarterly)', kind: 'day_of_month', day: 13 },
   gstr3b_qtr: { label: 'GSTR-3B (quarterly)', kind: 'day_of_month', day: 24 },
-  tds_payment: { label: 'TDS payment', kind: 'day_of_month', day: 7 },
+  // LT #399: TDS deducted in a month is paid by the 7th of the next month,
+  // except March's, which is due 30 April (`dayFor`: period month → day).
+  tds_payment: { label: 'TDS payment', kind: 'day_of_month', day: 7, dayFor: { '03': 30 } },
   pf_payment: { label: 'PF contribution', kind: 'day_of_month', day: 15 },
   esi_payment: { label: 'ESI contribution', kind: 'day_of_month', day: 15 },
+  // LT #398: quarterly TDS returns (24Q / 26Q) are due on the LAST day of the
+  // month after the quarter — 31 Jul, 31 Oct, 31 Jan — except Q4 (Jan–Mar),
+  // due 31 May. Resolved against the quarter's last month, like gstr1_qtr.
+  tds_return_q: { label: 'TDS return (quarterly)', kind: 'month_end_after', monthsAfter: 1, monthsAfterFor: { '03': 2 } },
   // Anchored to the AGM rather than the calendar: the date only exists once a
   // company has held its meeting.
   roc_aoc4: { label: 'ROC AOC-4 (30 days after AGM)', kind: 'anchor_offset', offsetDays: 30 },
@@ -62,12 +68,37 @@ export function validateCalendarEntry(entry) {
     if (!Number.isInteger(entry.day) || entry.day < 1 || entry.day > 28) {
       return 'day must be a whole number between 1 and 28 (a later day is undefined in February).';
     }
+    // LT #399: a per-month exception (`dayFor`: the PERIOD's month 01–12 → a day
+    // of the following month). Here a day up to 31 is allowed because the target
+    // month is fixed, but only when that month has the day — so the date can
+    // never be silently clamped (March → 30 April is fine, 31 April is refused).
+    if (entry.dayFor != null) {
+      const extra = entry.dayFor;
+      if (typeof extra !== 'object' || Array.isArray(extra)) return 'dayFor maps a month (01–12) to a day.';
+      for (const [m, d] of Object.entries(extra)) {
+        if (!/^(0[1-9]|1[0-2])$/.test(m)) return 'dayFor maps a month (01–12) to a day.';
+        // Days in the month after period month m (leap years ignored: February allows 28).
+        const target = (Number(m) % 12) + 1;
+        const max = target === 2 ? 28 : [4, 6, 9, 11].includes(target) ? 30 : 31;
+        if (!Number.isInteger(d) || d < 1 || d > max) {
+          return `dayFor: the day for month ${m} must be a whole number from 1 to ${max} (the days of the following month).`;
+        }
+      }
+    }
   }
   if (entry.kind === 'fixed_date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date ?? ''))) {
     return 'date must be YYYY-MM-DD.';
   }
   if (entry.kind === 'anchor_offset' && !Number.isInteger(entry.offsetDays)) {
     return 'offsetDays must be a whole number of days.';
+  }
+  if (entry.kind === 'month_end_after') {
+    const ok = (n) => Number.isInteger(n) && n >= 0 && n <= 12;
+    if (!ok(entry.monthsAfter)) return 'monthsAfter must be a whole number of months from 0 to 12.';
+    const extra = entry.monthsAfterFor ?? {};
+    if (typeof extra !== 'object' || Object.entries(extra).some(([m, n]) => !/^(0[1-9]|1[0-2])$/.test(m) || !ok(n))) {
+      return 'monthsAfterFor maps a month (01–12) to a whole number of months from 0 to 12.';
+    }
   }
   return null;
 }
@@ -120,7 +151,20 @@ export function resolveStatutoryDate(key, ctx = {}) {
       // The filing month is the month AFTER the period, which is how monthly
       // returns actually work: September's GSTR-1 is due in October.
       const [, y, m] = month;
-      const due = new Date(Date.UTC(Number(y), Number(m), entry.day));
+      const day = entry.dayFor?.[m] ?? entry.day;
+      const due = new Date(Date.UTC(Number(y), Number(m), day));
+      return due.toISOString().slice(0, 10);
+    }
+
+    case 'month_end_after': {
+      // The LAST day of the month `monthsAfter` months after the period's last
+      // month (a month may say otherwise, `monthsAfterFor`: March → May for TDS).
+      const month = String(ctx.month ?? '').match(/^(\d{4})-(\d{2})$/);
+      if (!month) return null;
+      const [, y, m] = month;
+      const after = entry.monthsAfterFor?.[m] ?? entry.monthsAfter;
+      // Day 0 of the month after the target = the target month's last day.
+      const due = new Date(Date.UTC(Number(y), Number(m) + after, 0));
       return due.toISOString().slice(0, 10);
     }
 
@@ -150,8 +194,11 @@ export function presentCalendar({ defaults = DEFAULT_CALENDAR, overrides = {}, m
       label: entry?.label ?? key,
       kind: entry?.kind ?? null,
       day: entry?.day ?? null,
+      dayFor: entry?.dayFor ?? null,
       date: entry?.date ?? null,
       offsetDays: entry?.offsetDays ?? null,
+      monthsAfter: entry?.monthsAfter ?? null,
+      monthsAfterFor: entry?.monthsAfterFor ?? null,
       source: entry?.source ?? 'platform',
       resolved: month ? resolveStatutoryDate(key, { defaults, overrides, month, periodKey: month }) : null,
     };

@@ -855,16 +855,21 @@ export const payNowAmount = (task, requested = 0) => Math.max(0, Math.round(amou
 /**
  * Why this client may NOT pay this matter online now, or null when they may.
  * Pure. `canSee` is the caller's answer to "may this client see the matter".
- * The issue asks for Pay Now on a matter that is PART paid; a matter with
- * nothing paid yet is settled with the firm before work starts.
+ * #220 offered Pay Now on a PART-paid matter only. LT #380: a matter created
+ * with no payment whose amount is added later is NOT PAID, and its client must
+ * be able to pay it too, so either status qualifies while something is due.
+ * A stopped, rejected or archived matter is never paid online.
  */
+export const PAY_NOW_STATUSES = ['part_paid', 'not_paid'];
+const PAY_NOW_CLOSED = ['cancelled', 'rejected', 'archived'];
 export function payNowRefusal(task, canSee, requested = 0) {
   if (!task || !canSee) return { status: 404, message: 'Matter not found.', code: 'NOT_FOUND' };
   if (task.onlinePaymentEnabled === false) {
     return { status: 409, message: 'Online payment is switched off for this matter. Please contact us to pay.', code: 'PAY_NOW_OFF' };
   }
-  if (task.paymentStatus !== 'part_paid' || payNowAmount(task, requested) <= 0) {
-    return { status: 409, message: 'There is no part payment due on this matter.', code: 'NOTHING_DUE' };
+  if (!PAY_NOW_STATUSES.includes(task.paymentStatus) || PAY_NOW_CLOSED.includes(task.status)
+    || payNowAmount(task, requested) <= 0) {
+    return { status: 409, message: 'There is no payment due on this matter.', code: 'NOTHING_DUE' };
   }
   return null;
 }

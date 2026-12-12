@@ -7,53 +7,54 @@ import type { Role } from '../store/authStore';
 import { ALL_ROLE_KEYS, COUPON_MANAGER_ROLES, ACCOUNT_DELETION_ROLES } from '../lib/roles';
 
 // Pages are organised by FEATURE, never by role (role-neutral architecture).
-import DashboardPage from '../pages/dashboard/DashboardPage';
-import TasksPage from '../pages/tasks/TasksPage';
-import MyTasksPage from '../pages/tasks/MyTasksPage';
-import TaskDetail from '../pages/tasks/TaskDetailPage';
-import UsersPage from '../pages/users/UsersPage';
-import ClientsPage from '../pages/clients/ClientsPage';
-import ClientDetailPage from '../pages/clients/ClientDetailPage';
-import MattersBoardPage from '../pages/tasks/MattersBoardPage';
-import ApiKeysPage from '../pages/settings/ApiKeysPage';
-import WebhooksPage from '../pages/settings/WebhooksPage';
-import UserFormPage from '../pages/users/UserFormPage';
-import Services from '../pages/services/ServicesPage';
-import ServiceDetail from '../pages/services/ServiceDetailPage';
-import WorkflowEditorPage from '../pages/workflow/WorkflowEditorPage';
-import ProfilePage from '../pages/profile/ProfilePage';
-import DeleteAccountPage from '../pages/account/DeleteAccountPage';
-import OrdersPage from '../pages/orders/OrdersPage';
-import EmailTemplatesPage from '../pages/settings/EmailTemplatesPage';
-import StatutoryCalendarPage from '../pages/settings/StatutoryCalendarPage';
-import NotificationsPage from '../pages/notifications/NotificationsPage';
-
-// Reports
-import ReportsPage from '../pages/reports/ReportsPage';
-import AllTasksReport from '../pages/reports/AllTasksReport';
-import CompletedTasksReport from '../pages/reports/CompletedTasksReport';
-import PendingTasksReport from '../pages/reports/PendingTasksReport';
-import SlaReport from '../pages/reports/SlaReport';
-import PaymentOverridesReport from '../pages/reports/PaymentOverridesReport';
-import ProfessionalMappingReport from '../pages/reports/ProfessionalMappingReport';
-import UnassignedTasksReport from '../pages/reports/UnassignedTasksReport';
-import MasterSheetReport from '../pages/reports/MasterSheetReport';
-import RevenueReportPage from '../pages/reports/RevenueReport';
-import TeamPerformanceReport from '../pages/reports/TeamPerformanceReport';
-import StorageReportPage from '../pages/reports/StorageReport';
-import ClientGroupFeeReport from '../pages/reports/ClientGroupFeeReport';
-import ClientDatabasePage from '../pages/reports/ClientDatabasePage';
-import ContactLeadsReport from '../pages/reports/ContactLeadsReport';
-import MarketingReportsPage from '../pages/reports/MarketingReportsPage';
-import TrademarkReportsPage from '../pages/reports/TrademarkReportsPage';
-import GstReturnFilingPage from '../pages/reports/GstReturnFilingPage';
-import WorksheetsPage from '../pages/worksheets/WorksheetsPage';
-import ReportingAccessPage from '../pages/settings/ReportingAccessPage';
-import WebsitePricesPage from '../pages/settings/WebsitePricesPage';
-import WebsiteOrdersPage from '../pages/website-orders/WebsiteOrdersPage';
-import CouponsPage from '../pages/coupons/CouponsPage';
-import CouponFormPage from '../pages/coupons/CouponFormPage';
-import CouponReport from '../pages/reports/CouponReport';
+// #432: each is a lazily loaded chunk; see ./lazyPages.
+import {
+  DashboardPage,
+  TasksPage,
+  MyTasksPage,
+  TaskDetail,
+  UsersPage,
+  ClientsPage,
+  ClientDetailPage,
+  MattersBoardPage,
+  ApiKeysPage,
+  WebhooksPage,
+  UserFormPage,
+  Services,
+  ServiceDetail,
+  WorkflowEditorPage,
+  ProfilePage,
+  DeleteAccountPage,
+  OrdersPage,
+  EmailTemplatesPage,
+  StatutoryCalendarPage,
+  NotificationsPage,
+  ReportsPage,
+  AllTasksReport,
+  CompletedTasksReport,
+  PendingTasksReport,
+  SlaReport,
+  PaymentOverridesReport,
+  ProfessionalMappingReport,
+  UnassignedTasksReport,
+  MasterSheetReport,
+  RevenueReportPage,
+  TeamPerformanceReport,
+  StorageReportPage,
+  ClientGroupFeeReport,
+  ClientDatabasePage,
+  ContactLeadsReport,
+  MarketingReportsPage,
+  TrademarkReportsPage,
+  GstReturnFilingPage,
+  WorksheetsPage,
+  ReportingAccessPage,
+  WebsitePricesPage,
+  WebsiteOrdersPage,
+  CouponsPage,
+  CouponFormPage,
+  CouponReport,
+} from './lazyPages';
 
 /**
  * SINGLE SOURCE OF TRUTH for every authenticated route, who can access it, and

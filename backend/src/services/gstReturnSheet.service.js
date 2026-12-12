@@ -388,7 +388,10 @@ export const FILING_DATE_FIELDS = { gstr1_date: 'GSTR-1', gstr3b_date: 'GSTR-3B'
 
 /** Is this matter a GST return matter? Opened by the GST sweep (#219), or of a service linked to the sheet (#279). */
 export function isGstReturnMatter(task, linkedServices = []) {
-  return !!task?.filingPeriod?.title || (!!task?.serviceKey && linkedServices.includes(task.serviceKey));
+  // A period that names another recurring service (`family`, LT #398–#402) is
+  // that service's; GST's periods never name one.
+  if (task?.filingPeriod?.title) return !task.filingPeriod.family;
+  return !!task?.serviceKey && linkedServices.includes(task.serviceKey);
 }
 
 /**
@@ -528,14 +531,22 @@ export function isCalendarDate(v) {
  * completed), within `filedOnBounds`. Returns { ok: true, step, form, from, to }
  * or { ok: false, status, message } (messages are shown to staff as they are).
  */
-export function checkFilingDate({ task, steps, stepNumber, date, frequency, linkedServices, manualFrom = null, now = new Date() }) {
-  if (!isGstReturnMatter(task, linkedServices)) {
+export function checkFilingDate({ task, steps, stepNumber, date, frequency, linkedServices, manualFrom = null, now = new Date(), filing = null, notFilingTask = null }) {
+  // `filing`: another recurring service's filing task(s) (LT #398–#402),
+  // [{ form, step }]; GST passes none and finds its GSTR-1 / GSTR-3B tasks.
+  if (!filing && !isGstReturnMatter(task, linkedServices)) {
     return { ok: false, status: 400, message: 'Filing dates are kept only on GST return matters.' };
   }
-  const hit = filingSteps(steps).find((x) => x.step.stepNumber === stepNumber);
-  if (!hit) return { ok: false, status: 400, message: 'Only the GSTR-1 and GSTR-3B filing tasks have a filing date.' };
+  const hit = (filing ?? filingSteps(steps)).find((x) => x.step.stepNumber === stepNumber);
+  if (!hit) {
+    return { ok: false, status: 400, message: notFilingTask ?? 'Only the GSTR-1 and GSTR-3B filing tasks have a filing date.' };
+  }
   if (!isReached(hit.step)) return { ok: false, status: 409, message: `The matter has not reached the ${hit.form} filing task yet.` };
   const from = filedOnDateOf(hit.step, { manualFrom });
+  // #294 (firm, 28 Nov): a completed filing task keeps a date — it can be changed, not removed.
+  if (date == null && isDone(hit.step)) {
+    return { ok: false, status: 409, message: `The ${hit.form} task is completed, so its filing date can be changed but not removed.` };
+  }
   if (date != null) {
     if (!isCalendarDate(date)) return { ok: false, status: 400, message: 'Enter a valid date.' };
     const { min, max } = filedOnBounds(task, frequency, now);
@@ -543,6 +554,19 @@ export function checkFilingDate({ task, steps, stepNumber, date, frequency, link
     if (min && date < min) return { ok: false, status: 400, message: `The filing date cannot be before ${longDay(min)}, when this return's period ended.` };
   }
   return { ok: true, step: hit.step, form: hit.form, from, to: date ?? null };
+}
+
+/**
+ * #294 (firm, 28 Nov) — a filing task is not completed without its filing date.
+ * Returns the form ('GSTR-1' | 'GSTR-3B') when `stepNumber` is the GSTR-1 or
+ * GSTR-3B filing task of a GST return matter and no date is saved on it; null
+ * otherwise (another task, another kind of matter, or the date is there).
+ */
+export function filingDateMissingFor({ task, steps, stepNumber, linkedServices, filing = null }) {
+  if (!filing && !isGstReturnMatter(task, linkedServices)) return null;
+  const hit = (filing ?? filingSteps(steps)).find((x) => x.step.stepNumber === stepNumber);
+  if (!hit) return null;
+  return filedOnDateOf(hit.step) ? null : hit.form;
 }
 
 /** The history line for a saved filing date. */
@@ -614,4 +638,64 @@ export function mergeDerived({ values = {}, derived } = {}, next) {
   const changed = Object.keys(set).some((k) => (values[k] ?? null) !== (set[k] ?? null))
     || DERIVED_FIELDS.some((k) => (before[k] ?? null) !== nextDerived[k]) || !derived;
   return { set, values: merged, derived: nextDerived, changed };
+}
+
+/* ── LT #387: carry the client's GST login and constitution forward ───────── */
+
+/** Columns a person types once per client, carried to the client's later rows. */
+export const CARRY_FIELDS = ['gst_user_id', 'constitution'];
+/** The secret column carried the same way (kept under `secrets`, never `values`). */
+export const CARRY_SECRET = 'gst_password';
+
+const MONTH_INDEX = Object.fromEntries(['january', 'february', 'march', 'april', 'may', 'june', 'july',
+  'august', 'september', 'october', 'november', 'december'].map((m, i) => [m, i]));
+
+/**
+ * A Return Period as a number that orders months and quarters together (by the
+ * period's LAST month): "October 2026" and "Q3 2026-27" (Oct–Dec) are 2026·12+9
+ * and 2026·12+11. Null for a value that is not a period.
+ */
+export function periodRank(title) {
+  const t = String(title ?? '').trim();
+  let m = /^([A-Za-z]+)\s+(\d{4})$/.exec(t);
+  if (m && m[1].toLowerCase() in MONTH_INDEX) return Number(m[2]) * 12 + MONTH_INDEX[m[1].toLowerCase()];
+  m = /^Q([1-4])\s+(\d{4})-\d{2}$/i.exec(t);
+  if (m) {
+    const q = Number(m[1]);
+    const fy = Number(m[2]);
+    // Q1 Apr–Jun ends in June (5), Q2 Sep (8), Q3 Dec (11), Q4 March of fy+1.
+    return q === 4 ? (fy + 1) * 12 + 2 : fy * 12 + 2 + q * 3;
+  }
+  return null;
+}
+
+/** Whether a row holds a GST password (current or pre-#279 storage). */
+export const hasSecret = (row) => !!(row?.secrets?.[CARRY_SECRET] || (row?.values?.[CARRY_SECRET] ?? '') !== '');
+
+/**
+ * For a NEW row of period `rank`: the values to carry from the client's EARLIER
+ * rows — for each field, from the latest earlier row that has it. Pure.
+ *   rows: [{ values, secrets }]  →  { values: { gst_user_id?, constitution? }, secretFrom: row | null }
+ */
+export function carryForwardFor(rank, rows) {
+  const earlier = (rows ?? [])
+    .map((r) => ({ r, k: periodRank(r?.values?.period) }))
+    .filter((x) => x.k != null && rank != null && x.k < rank)
+    .sort((a, b) => b.k - a.k)
+    .map((x) => x.r);
+  const values = {};
+  for (const f of CARRY_FIELDS) {
+    const from = earlier.find((r) => (r.values?.[f] ?? '') !== '');
+    if (from) values[f] = from.values[f];
+  }
+  return { values, secretFrom: earlier.find(hasSecret) ?? null };
+}
+
+/** The client's rows for LATER periods than `rank` (the ones an edit carries to). Pure. */
+export function laterRows(rank, rows) {
+  if (rank == null) return [];
+  return (rows ?? []).filter((r) => {
+    const k = periodRank(r?.values?.period ?? r?.data?.values?.period);
+    return k != null && k > rank;
+  });
 }

@@ -8353,3 +8353,392 @@ with each service added.
   after a reload, Collapse all; a search opens the matches; the rename and badge tests open the
   categories first. Portal build clean.
   User-visible: yes (staff Services page).
+
+### A client's document upload emails the people on that step (2026-11-24, #358) 🔄 In review
+
+Asked by the firm: when a client uploads, the person assigned to that step should get an email,
+as with Chat. Before, a client's **Submit** sent one notice (mirrored as a generic email) to the
+matter's owner only; the step's assignee was told only on a matter with no owner, and only the
+first assignee. Fixed in Ambyflow first (Story 42.39, `3fb7a39`), ported by content.
+- **Who is told:** the matter's owner + everyone assigned to the step the documents were
+  uploaded for (the current step for a document not tied to a step); if nobody, the admins.
+  Active staff only — the rule of a client's Chat message (#200), with the document's step.
+- **One notification and one email per person per Submit**, listing every file with its step,
+  even when a batch spans steps. New editable internal template **"Internal — A client uploaded
+  documents"** (`documents_submitted_team`) in Settings → Email Templates. No CC.
+- A staff Submit is unchanged. Uploading without Submit still tells nobody (#113).
+- Tests: `documentSubmitNotify.test.js` (5); `email-templates.spec.ts` lists the new template.
+  Backend 616/616.
+  User-visible: yes (staff emails; new template in Settings).
+
+### Reports, payments and documents fixes (2026-11-28, #294, #365, #366, #367, #368, #369, #370, #373) ✅ Released v1.6.0-lt.29
+
+Client tickets of 28 Nov. LT first; Ambyflow port to follow (all but #294, which is LT-only).
+Decisions by the owner on 28 Nov: managers audit too; Master Sheet From/To = Created date; #365,
+#369 (export) and #370 built as recommended — on the Master Sheet, not as new report screens.
+- **#294 (follow-up):** a GSTR-1 / GSTR-3B filing task cannot be completed without its filing
+  date. The server refuses the transition (`409 FILING_DATE_REQUIRED`, "Add the GSTR-1 filing date
+  before completing this task."); the matter page disables **Complete Step** and says why. A
+  completed filing task's date can be changed, not removed.
+- **#366:** the filters above the Master Sheet (Status, Service, Payment, From, To) never applied —
+  only the dates, and those to the last update. All task reports (All, Completed, Pending, Master
+  Sheet) now filter through one rule, `reportFilters.service.js`: every chosen filter must match;
+  Service matches the service key (it used to match the workflow id); dates are whole India days,
+  inclusive — the To day used to be left out. No composite index is needed any more. Master Sheet
+  From/To are its **Created** date.
+- **#367:** matter creation stored the dropdown's "Part Payment" even with the whole amount
+  received. The status is now derived from the figures (`deriveRollup`, the ledger's rule).
+  `backend/scripts/backfill-payment-status.js` (dry run first) corrects existing matters;
+  QA had none (18 matters scanned) — run on live after release.
+- **#368:** **Audit** on the matter's Payments tab — an admin or manager marks a matter Audited
+  (only once fully paid) or Un-audited; recorded in the matter's history. **Audit Status** column in the
+  Master Sheet and the All / Completed / Pending reports.
+- **#369:** **Admin Remarks**, the Master Sheet's last column — the admin types into it; saved on
+  the matter; in the Excel and CSV exports. **Exports are what is on screen:** the shared report
+  grid has **Download Excel** (and CSV on the Master Sheet) exporting the rows left by the page's
+  filters, the search box and the column filters, in the current sort, all pages — on Master Sheet,
+  All, Completed, Pending, Payment Overrides, SLA and Unassigned. Payment shows as "Part paid", not
+  a code. The Master Sheet's old server CSV is no longer used by the page (the API keeps it).
+- **#370:** client-wise pending payments on the Master Sheet. Payment filter **"Has amount due"**
+  (something due, on a matter not stopped / rejected / archived — a completed matter with a balance
+  still owes it) and **"Any payment received"**; a totals line (matters · fees · paid · due) for
+  the rows on screen; with "Has amount due", a **Due by client** panel (one line per client:
+  matters, services, total due; largest first) with its own Excel.
+- **#365:** Revenue Analytics' **Collected / Outstanding / Total Fees** cards open the Master Sheet
+  filtered to the matters behind them ("Any payment received" / "Has amount due" / all).
+  **Pending** was the same figure as Outstanding and is removed. **Outstanding now counts completed
+  matters with a balance** and leaves out stopped / rejected / archived ones (it used to leave out
+  completed matters), so the card equals the list it opens; Service-wise Outstanding follows.
+- **#373:** WinRAR (`.rar`) uploads in Documents (`application/vnd.rar`, typed by extension).
+- **Known, not from this change:** `gst-return-filing.spec.ts` "#219 … quarterly everywhere" fails
+  on unchanged `main` too (no row in the Quarterly sheet for the new matter) — to investigate.
+- **#279 (27 Nov comment):** already as asked — admin, manager and team member all open GST Return
+  Filing (route, API and dashboard tile); no change.
+- Tests: `reportFilters.test.js` (6), `matterReview.test.js` (3), `gstReturnSheet.test.js` (+1, removal
+  rule), `paymentLedger.service.test.js` (+1); e2e `report-review-marks.spec.ts` (new),
+  `gst-return-filing.spec.ts` (date required), `matter-payments-docs.spec.ts` (#367, `.rar`),
+  `master-sheet.spec.ts` (CSV of the rows on screen).
+  User-visible: yes (matter page, Master Sheet and reports, Documents).
+
+### The firm publishes website content without a release (2026-11-30) 🔄 In review
+
+Asked by the firm: create blog posts and edit page text regularly, straight to the live
+site. Decided by the owner on 30 Nov: no approval; QA and production in one run; blog and
+page components in scope.
+- New workflow **Deploy website content** (`deploy-website-content.yml`, manual, `main`
+  only): job `check` refuses unless every shipped website change since the last release
+  tag is under `CONTENT_PATHS`; job `qa` builds and deploys `Frontend/` to QA; job
+  `website` rebuilds with the live settings and deploys to legalterminus.com in the new
+  GitHub Environment `website` (no reviewers, `main` only). API, Portal and apps are not
+  touched.
+- Infrastructure: environment `website` created; workload identity condition on
+  `github-provider` extended with `environment=='website' && ref=='refs/heads/main'`.
+- Docs: `docs/website-content.md` (the firm's how-to and the developer rules),
+  `docs/delivery.md`, `architecture.md` (Delivery).
+- Tested: the path check against `v1.6.0-lt.20`, `lt.25` (refuses: `src/utils`,
+  `firebase.json`, app-link files) and `lt.29` (passes).
+- Automatic: the pipeline runs by itself on a merge to `main` that touches content; when
+  website code is waiting for a release it skips the deploy quietly (a manual run fails).
+- Skill `publish-website-content` (`.claude/skills/`): the firm's staff ask Claude to
+  publish a post or change text; it edits the content files, checks them, shows a
+  preview, merges, watches the deploy and confirms the live page
+  (`scripts/check-live.mjs`).
+- Overwrite protection: **Content guard** (`content-guard.yml`, every PR,
+  `Frontend/scripts/check-content.mjs`) refuses a PR that removes a published post or
+  picture (label `remove-content` to allow) or half-adds one; `deploy-production.yml`
+  refuses to deploy the website from a commit older than content on `main`
+  (`allow_content_rollback` to override).
+- Blog SEO: all 73 posts are now in `sitemap.xml` (148 urls, was 75) with their own
+  dates, are prerendered, and have their own title, description and `og:image`
+  (`SeoHead`, from `blogData.js`). Before, every post had the site-wide default title.
+- Tested: full build, 152 routes prerendered, post snapshot has its title, canonical and
+  text; check-content refuses a dropped post and a half-added post, and allows the drop
+  with the label.
+- Open: make "Website content kept" a required check in ruleset `main` after merge.
+  The proper editor (blog in the Portal, Publish button) is the follow-up.
+  User-visible: yes. Blog posts have their own titles and previews in search results
+  and shared links; the firm has a new publishing path.
+
+### GST schedule, back periods, storage, document remarks and fixes (2026-12-03, #200, #380–#387) 🔄 In review
+
+Client tickets of 1–3 Dec. LT first; Ambyflow port after the LT release. Decisions by the owner on
+3 Dec: GST matters repeat from the client's GST setting only; back periods — only the first needs
+approval; the sheet's edit form shows the saved password, and clearing it removes it.
+- **Found while checking (live data, read-only):** each of the 3 GST clients had two schedules — the
+  client's "GST return filing: Monthly" (#219, opens a matter on the 1st) and the 28 Nov matter's
+  "Repeats: Monthly" (#167, would copy it on 28 Dec) — so from December, two matters a month.
+- **#386 / one schedule:** "Repeats" on a GST return matter now switches the client's GST setting on
+  (`setClientGstFrequency`) and arms no recurrence on the matter; the #167 sweep and the "due"
+  list skip GST return matters. **Stop auto-creation / Resume** on a GST matter's header (admin,
+  manager; `PUT /api/tasks/:id/gst-auto-creation`) switches the client's setting off / on, clears any
+  leftover "Repeats" on their GST matters, and records `GST_AUTO_CREATION` in the history.
+- **#383:** the GST sweep opens a client's matter already approved (`req.gstAutoApprove`, request
+  object only) when the client has an approved GST return matter; `autoApprovedAt` and an
+  "Approved automatically" TASK_APPROVED event are stored. The first one still waits.
+- **#385:** Create Matter offers **Starting month / quarter** for a GST return service (the sheet's
+  linked services). `gstStartPeriod` (validated against `periodOptions`: 24 months / 8 quarters)
+  creates one matter per period up to now, oldest first, each with its `filingPeriod`; periods the
+  client already has (same organisation) are skipped; the first follows the usual rules (payment,
+  approval, "Repeats"), the rest are unpaid and auto-approved; each period of the client's own
+  organisation is claimed in `gstReturnRuns` so the sweep never reopens it.
+- **#387:** GST User ID, GST Pswd and Constitution carry forward on the GST Return Filing sheet: a new
+  row (sync) takes them from the client's latest earlier row; an edit is written to the client's
+  later rows (`carryForwardEdit`). Rows of a client = rows of their GST matters + rows with their
+  GSTIN. The edit form loads the saved password; a password sent blank on an edit removes it.
+- **#382:** the Storage report read a size the upload never stored (all 0). It now lists the storage
+  bucket (`storageUsage.service.js`): totals, files, per-client rollup via `tasks/{taskId}/…`.
+  Uploads also record `sizeBytes` at confirm. Live: 876 files, 418 MB (was shown as 0).
+- **#384:** optional **Remarks** (≤ 500) with a document upload, staff and client; shown under the
+  document's name.
+- **#381:** the user form had no Professional role — professionals were saved as Team Members, and
+  editing one demoted it. Professional added (admin only, as the server already allowed).
+- **#380:** Pay Now also on a NOT-paid matter with an amount due (created with No Payment, amount
+  added later); never on a stopped, rejected or archived matter.
+- **#200:** the red note "To mention someone in the chat, use @ followed by their name." under the
+  Chat box (staff).
+- Also: `auditLabel` moved to `lib/auditLabel.ts` (lint: fast-refresh rule).
+- Tests: `gstSchedule.test.js` (8), `gstCarryForward.test.js` (6), `storageUsage.test.js` (4),
+  payNow and secrets tests updated — backend 647/647. e2e: `gst-schedule.spec.ts` (new) and additions
+  to users, discussion, pay-now, documents, reports-84, gst-return-filing.
+  User-visible: yes.
+- **After release (live data):** clear "Repeats" on the 3 GST matters of 28 Nov (their clients'
+  GST setting is already Monthly) — approved by the owner on 3 Dec.
+
+### Worksheets from matters, professional as client, remarks required, one GST service (2026-12-04, #394, #393, #384, #386) 🔄 In review
+
+Client tickets / follow-ups of 3–4 Dec. Decisions by the owner on 4 Dec: #394 fills client + matter data
+(not step-based columns); a trademark matter fills TM Master only. The Tally-backup change for #373 was
+built and withdrawn the same day (owner, after talking to the firm; PR #392 closed unmerged).
+- **#394:** every register other than GST Return Filing that links a service now fills itself from the
+  matters and clients (`matterSheet.service.js` rules, `matterSheetSync.service.js`; run when a sheet is
+  opened, ≤ every 15 s, under the GST sheet's lock doc). One row per matter in the first sheet of the
+  register that links its service; GST return services never fill the GST Registration sheet. Cells:
+  client / company / trade name, PAN, GSTIN, state, address, mobile, email, constitution / entity /
+  organisation type and status mapped to the column's own choices, Matter link. Last change wins
+  (`derived`); typed rows with the same record key are adopted; a key held by another row is left off.
+  Every run re-derives all the register's matters (≤ 1000), so existing matters and client edits are
+  covered without triggers. Live today: Trademark 53, Incorporation 13, GST Registration 9, Udyam 7.
+- **#393:** a professional who is a matter's client (#179) acts as that matter's client:
+  `professionalAsMatterClient` (before `denyReadOnlyRoles` on the matter routes) sets the role to
+  `client` for `/:taskId…` requests whose matter has `clientUid` = the professional; their list adds
+  `clientUid == uid`; `getTask` returns `viewerRole: 'client'` and the matter page uses it. Elsewhere
+  they stay view-only. (Live: no matter has a professional as client yet.)
+- **#384 follow-up:** Document type removed from the upload box; files are chosen first and REQUIRED
+  Remarks sit below them (schema `min(1)`, server refuses); submit refuses drafts without remarks
+  (`409 REMARKS_REQUIRED`); `PATCH /documents/:docId/remarks` adds remarks to an older draft; re-upload
+  asks for remarks; remarks shown highlighted.
+- **#386 follow-up:** the All Matters Service filter groups by `serviceKey` (label: catalog name), so
+  monthly GST matters are one "GST Return Filing" option.
+- Tests: `matterSheet.test.js` (5), `professionalAsClient.test.js` (4); e2e `matter-sheets.spec.ts`
+  (new), additions to professional-access, matters, documents; all document upload specs updated for
+  required remarks (`uploadViaPanel`).
+  User-visible: yes.
+
+### Recurring services: TDS, PF / ESI and any periodic service on GST's engine (2026-12-06, #398–#403) 🔄 In progress
+
+Client tickets of 5 Dec asked for GST Return Filing's behaviour on TDS return (#398), TDS payment (#399),
+EPF (#400), ESI (#401), EPF & ESI (#402), and a data reminder on the 5th (#403). **Why a new epic:** rather
+than five more copies of GST, one recurring-services engine that any service switches on, GST included.
+Owner decisions (6 Dec): assumptions taken on the product's side; per service, per client approval;
+quarterly reminder on the 5th of the month the matter opens (Q1 → 5 July); GST moves onto the new modules
+(no GST-only path), proven unchanged by tests on QA (no parallel old / new code); production data may be
+cloned to QA, anonymised and read-only.
+- **Phase 1 — engine (done on branch):** families, the sweep, back periods, approval, stop / resume, tags,
+  filing dates, first email and subjects on one engine; Repeats card; client schedules; Create matter for
+  any recurring service. GST before / after: IDENTICAL (35 synthetic + 13 production-clone scenarios).
+- **Phase 2 — reminders (#403, done on branch):** reminder day per service (GST's on its Repeats card),
+  reminder templates, daily reminder run.
+- **Phase 3 — the new services (#398–#402, done on branch):** TDS return due dates (31 Jul / 31 Oct /
+  31 Jan / 31 May); the TDS Sheet with one row per quarter (client cells carried forward, columns "Filled
+  from the matter"). The five services already exist on the live site (built by the firm, no matters yet):
+  they need only their Repeats setting and email wording — configuration, no code. TDS return's "Filing of
+  TDS Return" is the final step there; for its filing date to be required it must be a normal task
+  followed by a final step (the firm's edit).
+- **Phase 4 — simpler service editor:** essentials first, the rest under "More options" (separate epic).
+- Risks / open items: TDS "TY" shipped as "FY"; EPF & ESI shipped as one ready service (clone for separate);
+  PR No. and statement status stay manual; GST's reminder day lives on a GST service's catalog entry.
+
+### Hosting and Firestore cost (2026-12-06, #431, #432, #433, #435) 🔄 In progress
+
+November's bill: Hosting downloads 25 GB against a 10 GB free tier, and about 420k Firestore reads a
+weekday against 50k free. **Why a new epic:** cost work across the website, the Portal and the API that
+fits no feature epic. Branch `perf/lt-cost-431-435`. Design: `architecture.md`, "Hosting and Firestore cost".
+- **#435 blog:** one chunk per post, generated at build time from `blogContent.js` (the firm's editing
+  is unchanged). The BlogPost chunk went from 1.24 MB to 17 KB; the largest post is 34 KB.
+- **#433 images:** 18 images recompressed and resized to their displayed size (q100 originals), e.g.
+  Blog-1 1.4 MB → 39 KB, bg-banner 1.0 MB → 73 KB; `pvtltd-types.png` → WebP (1.07 MB → 46 KB);
+  `loading="lazy"` below the fold; public images cached 7 days on Hosting (were `no-store`). No
+  website asset over 300 KB except the video.
+- **#432 Portal:** every page is a lazy chunk; vendor libraries in their own chunks (rolldown
+  `codeSplitting` groups). First load 576 KB → 278 KB (brotli), app entry 17 KB; a code-only build
+  leaves every vendor hash unchanged. A tab open across a deploy reloads once instead of erroring.
+- **#431 reads:** the matter page polls `GET /api/tasks/:id/version` (about 5 reads) every 30 s and
+  reloads only the part that changed; full reloads every 5 min as a safety net. The bell polls an
+  unread count (1 read) every 2 min; the list reads the newest 50, only when opened. Pickers use
+  `GET /api/portal/users/staff` (60 s server cache). User names cached 60 s. Other timers lengthened
+  (My Tasks 60 s, dashboards / board / website orders / Master Sheet / Revenue 120 s, Matters list
+  and Practice cockpit 180 s); reference data 5–10 min.
+- **#431 part 2:** history and notifications read only what is new (`?since=`, merged by id;
+  a full read every 5 min). My Tasks reads every active step in one collection-group query and
+  then only the matters in the person's basket, instead of every open matter plus one step query
+  each. Create Matter's picker comes from `GET /api/portal/users/picker` (60 s server cache, picker
+  fields only). Per-request read estimates at `debug` (`readMeter`), off unless `LOG_LEVEL=debug`.
+- **Not done as written:** `activeStep` copied onto the matter. 17 modules write steps; one missed
+  write would show the wrong work in My Tasks. The collection-group query gets most of the saving
+  with no copy and no backfill. `?q=` search for clients: Firestore has no substring search, so it
+  would scan every client per keystroke; the cached picker list costs nothing per open instead.
+- Risks / open items: the release deploys the API before the two new notification indexes finish
+  building; until then the API falls back to the old unbounded reads (tested), so nothing breaks.
+  Staff now see another person's change within 30 s instead of 10 s. User-visible: no new screen.
+- Local testing beside Ambyflow: other ports, `Portal/e2e/README.md` ("Running beside another app").
+
+### Recurring services follow-ups: placeholders, the firm's wording, two templates per frequency, March TDS (2026-12-06, #398–#403) 🔄 In review
+
+Gaps left after v1.6.0-lt.34 shipped the recurring-services engine. Branch `feat/lt35-recurring-fixes-and-reads`.
+- **Placeholders (#398–#402):** recurring emails (not GST) also fill `{{quarterName}}` ("1st QUARTER" …
+  "4th QUARTER"; empty monthly), `{{periodRange}}` ("APR 2026 TO JUN 2026" / "NOVEMBER 2026"),
+  `{{financialYear}}` ("2026-27") and `{{monthName}}` ("November 2026"; empty quarterly) —
+  `shared/workflows/recurringPeriodVars.js`. GST's fill-ins are unchanged.
+- **The firm's wording as defaults:** `backend/src/services/recurringTemplateDefaults.js`, keyed by the
+  production service keys. TDS Return Filing (#398) request: subject `{{companyName}}_E-TDS RETURN FOR
+  {{quarterName}} ({{periodRange}}) for the FY {{financialYear}}` ("TY" → "FY", owner) and #398's body.
+  EPF (#400), ESI (#401), EPF & ESI (#402): GST-style subject `{{companyName}} - {{serviceName}} -
+  {{periodTitle}}`, #400's request and reminder bodies (owner decision for #402). TDS Payment (#399): the
+  generic text (no wording given). A service's own `recurring.templates` and the firm's edits in Settings
+  still win.
+- **Two templates per frequency (#398 item 8):** a service whose frequency is chosen per client has
+  `recurring__<key>__request_monthly|_quarterly` and `__reminder_monthly|_quarterly`; fixed-frequency
+  services keep one of each. A firm edit saved under the old single key carries over to both.
+- **March TDS payment (#399):** `day_of_month` takes a validated per-month exception `dayFor`;
+  `tds_payment` = the 7th of the next month, March → 30 April. Shown on the Statutory Calendar page.
+- Tests: `recurringEmailDefaults.test.js` (9); backend 687/687. e2e `recurring-services.spec.ts` +2
+  (per-frequency templates, March TDS on the calendar). GST before / after (lt.34 vs branch, same day):
+  IDENTICAL, 35 synthetic + 13 production-clone scenarios.
+- Risks / open items: the shipped EPF-only and ESI-only wording says "EPF & ESI return" (#400's words, owner
+  decision); `{{monthName}}` is empty for a quarterly period, so a monthly wording on a quarterly service
+  reads oddly; the defaults are keyed by the production service keys — a service re-created under another
+  key gets the generic text. User-visible: yes (email wording, Settings → Email templates, Statutory
+  Calendar).
+
+### Weekly maintenance fixes (2026-12-06, no issue — maintenance run) 🔄 In review
+
+Found by the weekly maintenance check of 2026-12-06 (SRE-style: SLOs, logs, IAM, drift,
+dependencies). One commit per item on `chore/maintenance-2026-12-06`.
+- **Rate limits key on the real client** (ported from Ambyflow SEC NV-4): `trust proxy` was
+  never set, so every user shared one bucket in the global limiter and in the strict
+  auth/payment/contact limiter; 98 requests were refused with 429 for three staff users on
+  2026-11-30. `backend/src/config/trustProxy.js` trusts the socket peer and Google proxy hops
+  only; `validate: { forwardedHeader: false }` on both limiters. Design: `architecture.md` §3.1.
+  Tests: `trustProxy.test.js` (5).
+- **Dependencies:** `npm audit fix` (no majors) in backend, Portal, Frontend, MobileApp —
+  websocket-driver 0.8.3, react-router 7.18.6+, uuid; MobileApp gets the `@grpc/grpc-js`
+  override the Portal has had since #218. Shipped dependencies audit clean except backend
+  moderates that need firebase-admin 14.
+- **CodeQL:** Dependabot groups `github/codeql-action*` (separate init/analyze bumps failed).
+- **Hosting headers:** `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  strict-origin-when-cross-origin` on website and portal (live and QA configs). CSP later.
+- **iOS privacy manifest:** `MobileApp/ios/App/App/PrivacyInfo.xcprivacy`, matching the App Store
+  privacy answers; file-timestamp reason C617.1 for `@capacitor/filesystem`.
+- **Firestore rules and indexes ship with every deploy** (`docs/delivery.md` rule 6). Both
+  databases had run the rules of 2026-10-04; the live catch-all deny already covered the newer
+  rules, so nothing was exposed.
+- **PhonePe removed:** `utils/phonepe.js` and the `PHONEPE_*` deploy variables (Razorpay is the
+  gateway). The `BACKEND_PHONEPE_*` GitHub secrets are deleted by an admin.
+- Verified: backend `npm test` 661/661; Portal and Frontend `vite build`; iOS simulator build
+  (manifest bundled); Android `assembleDebug`. `docs/releases/SYNC.md` gets its row with the
+  release that carries these. User-visible: no.
+
+### Filing date on a final task; Content-Security-Policy report-only (2026-12-07, #400, #423) ✅ Released v1.6.0-lt.36
+
+Branch `fix/400-423-filing-date-csp`.
+- **#400 — filing date mandatory on TDS / EPF / ESI:** the firm asked for GST's rule (the filing task
+  cannot be completed without its filing date) on TDS Return Filing, TDS Payment, EPF, ESI and EPF & ESI.
+  The engine already did this for any recurring service (`recurring.filingStep`, the FILING_DATE_REQUIRED
+  gate in `transitionTask`), but the Repeats card's "Filing date recorded at" list left out every `final`
+  step — and those workflows end on an authored final task ("Filing of TDS Return"). The list now leaves
+  out only the generated "Completed" / "Done" marker (`isSyntheticFinalStep`). Authored final steps park
+  on `COMPLETE_STEP` (#144), which the gate covers. No workflow has to change.
+  e2e `recurring-services.spec.ts`: the test service ends on an authored final task, which the list offers.
+- **#423 — CSP report-only:** one `Content-Security-Policy-Report-Only` header on `**` in `firebase.json`
+  and `firebase.qa.json` (website and Portal; the apps' bundled Portal is not covered), plus
+  `Reporting-Endpoints`. Reports go to `POST /api/public/csp-report` (`routes/cspReport.routes.js`):
+  public by necessity, logs only, per-IP limit 60 / 15 min, 16 KB, Zod keeps six fields, URLs cut to origin
+  + path (sign-in links carry tokens). Policy dry-run on the live home, blog, contact and Portal sign-in
+  pages: 4 gaps found and added (GA collect, DoubleClick, Google Maps embed), then 0 violations. Rules:
+  `docs/agents/security.md` §6a. Tests: `cspReport.test.js` (4), e2e `csp-report.spec.ts`.
+- Verified: backend 708/708, Portal unit 8/8, Portal build, e2e recurring-services 15/15 + csp-report.
+- Risks / open items: the firm still has to pick the filing task on each of the five services (Services →
+  service → Repeats → "Filing date recorded at"; owner approval to set it for them); matters already open
+  pick the rule up at once, so an in-progress filing task with no date can no longer be completed until a
+  date is saved. CSP: signed-in Portal pages and GTM-added tags were not dry-run — the week of reports
+  covers them; enforcing is a later change (QA first). `'unsafe-inline'` stays for scripts while GTM and the
+  Meta pixel are inline. User-visible: #400 yes (Repeats card option); #423 no.
+
+### TDS Sheet carry-forward and period filter; several filing dates per service (2026-12-12, #398, #400) ✅ Released v1.6.0-lt.37
+
+The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-sheet-filing-tags`.
+- **#400 — several filing dates per service:** a service's Repeats setting holds `filingSteps: [{ step,
+  label }]` (at most 6, one per task) instead of one `filingStep`; an older setting reads as one tag named
+  "Filing" and is replaced on the next save (one source of truth). Each tag is its own "Add Filing Date",
+  completion gate and "<name> filed on" tag on the matter; the sheet's "filing date" columns already worked
+  per task. Repeats card: rows of task + name, add / remove, a task only once, Save blocked while a row has
+  no task. `recurringFamilies.filingTagsOf`, `serviceRecurringSchema.filingSteps`.
+- **#398 — TDS Sheet:** (1) a change to the client's carry-forward columns (user id, Traces / IT password,
+  company, assignee, checker, client) on one quarter's row is carried to the client's later quarters, a
+  cleared value cleared there too (`matterSheetSync.carryForwardSheetEdit`; the row key — TAN, Return Period
+  — never moves); (2) a new quarter's row copies from the latest EARLIER quarter, not the last row created
+  (`latestEarlierRow`), so a back period opened late does not copy a later quarter; (3) the Return Period
+  filter the GST sheets have (a sheet with `periodDefault` now exposes `frequency`). A cleared password was
+  already accepted (tested on qa-data 11 Dec: PATCH null / '' removes it) — not reproduced.
+- Tests: `tdsSheetCarry.test.js` (2), `recurringFamilies.test.js` +1; backend 711/711. e2e
+  `recurring-services.spec.ts` (second filing date via the card; Q2 edit reaches Q3, cleared password
+  clears Q3, Q1 untouched) and `worksheets.spec.ts` (TDS period filter): 31/31 with `csp-report`.
+- Risks / open items: TDS passwords are stored and shown as plain text, unlike the GST sheet's sealed
+  password — owner to decide; the carry overwrites later quarters' values even if someone typed them there
+  (as the GST sheet does). Production: EPF / ESI / EPF & ESI were re-saved by the firm with task 41 on
+  8–9 Dec; after this release they can add task 44 as a second filing date. User-visible: yes.
+- **TDS passwords sealed (12 Dec, owner):** Traces Password and IT Password are `secret: true` like the
+  GST password (#279): stored encrypted under `secrets`, masked in the sheet, copied with one click
+  (no portal is opened — the server sends a login link only for the GST password). A new quarter's row
+  copies the sealed value; an edit or a clear carries to later quarters. Older plain values are sealed
+  on their first reveal or edit. The Excel download no longer carries these two columns (as GST).
+
+
+### TAN on the profile, values recorded on a task, reminder N days after opening, EPF & ESI Sheet (2026-12-12, #398, #403, #446) ✅ Released v1.6.0-lt.38
+
+The firm's comments of 12 Dec on #398 and #403, and #446. Built in Ambyflow first (Stories 48.7–48.10, PR #57),
+ported by content. Branch `feat/398-403-446-tan-reminder-values-epf`.
+- **#398 TAN (bug):** the 9 Dec carry copied only from rows linked to the client; the firm's quarters were
+  uploaded, so the TAN never carried. Now the TAN is on the client's profile (TAN Number) and fills every
+  quarter's row; without one, a new quarter carries from uploaded rows matched by TAN or company name.
+- **#398 four filing values:** a workflow task can list up to six values to record (date / text, required or
+  not). LT sets "Filing of TDS Return" to Salary / Non-Salary Filing Date and PR No. of Salary / Non-Salary
+  Filing, then links each to its TDS Sheet column under Edit columns → Filled from.
+- **#403:** Remind the client → *Days after the matter opens* (5 → opened on the 1st, reminded on the 6th),
+  for GST, TDS Return Filing and TDS Payment; set on each service's Repeats card after release. The two TDS
+  reminder templates asked for already existed (one per recurring service, since lt.34).
+- **#446:** EPF & ESI Sheet with the firm's columns; EPF No. / ESI No. on the client profile; passwords sealed
+  and carried; statuses Filed / Pending from tasks. LT links its three services after release.
+- Tests: backend 727/727 (new: recordFields, epfEsiSheet, tdsSheetCarry +2, recurringReminders +2);
+  Portal build clean; e2e on qa-data: recurring-services, step-values, epf-esi-sheet, worksheets,
+  matter-sheets, gst-return-filing 55/55 (12 Dec).
+- Risks / open items: one row per matter on the EPF & ESI Sheet (separate EPF and ESI matters → two rows a
+  month); existing clients have no TAN / EPF / ESI on their profile until entered; a matter over 7 days past
+  its days-after reminder date when the setting is switched on is not reminded. User-visible: yes.
+
+### Major dependency upgrades: firebase-admin 14, firebase 13; Capacitor 9 held (2026-12-07, #422) ✅ firebase parts released v1.6.0-lt.37; Capacitor 9 open
+
+Branch `chore/422-major-upgrades`. Design notes: `architecture.md`, "Dependency sources and the
+Node.js pin", paragraph "Major upgrades of 2026-12-07".
+- **Backend `firebase-admin` 12.7 → 14.5.1.** v14 removes the `admin.*` namespace; all call sites
+  use the modular entry points (`firebase-admin/app`, `/auth`, `/firestore`, `/storage`).
+  Clears 7 of the 9 backend moderate advisories; the 2 left are `minimatch` under `nodemon` (dev).
+- **`firebase` 12.19 → 13.4.0** in Portal, Frontend and MobileApp. No call site changed (13's
+  breaking changes are all in AI Logic). Portal and MobileApp override the optional `firebase`
+  peer of `@capacitor-firebase/authentication` 8.x (`^12.6.0`); its web layer never runs.
+- **Capacitor 8 → 9: not done.** `@capacitor-firebase/authentication` has no Capacitor 9 release
+  yet (9.0.0 is in its release PR), and 8.x under Capacitor 9's SwiftUI entry point does not get
+  the sign-in return URL on iOS; 9.x also drops CocoaPods, so the iOS project moves to SPM with it.
+  Capacitor 9 further needs Xcode 27, Android SDK 37 / AGP 9.4, minSdk 26 (drops Android 7.x) and
+  edge-to-edge. Next step: a separate change once the plugin's 9.0.0 is published.
+- User-visible: no.

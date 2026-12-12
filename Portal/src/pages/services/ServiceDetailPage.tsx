@@ -14,7 +14,8 @@ import {
   getStepSettings, putStepSettings, CLIENT_ASSIGNEE,
   type WorkflowDefinition, type PhaseAssignments, type StepSettingPatch,
 } from '../../api/workflowDefinitions';
-import { getAllUsers, displayName, type PortalUser } from '../../api/users';
+import { getStaffUsers, displayName, type PortalUser } from '../../api/users';
+import RepeatsCard from '../../components/services/RepeatsCard';
 import { compileDefinition } from '@shared/workflows/compileDefinition.js';
 
 /**
@@ -200,6 +201,13 @@ export default function ServiceDetailPage() {
 
       <div className="mt-4" />
 
+      {/* LT #398–#403: whether the service opens one matter per period. */}
+      {service && (role === 'admin' || role === 'manager') && (
+        <div className="mb-4">
+          <RepeatsCard key={JSON.stringify(service.recurring ?? null)} service={service} steps={definition?.steps ?? []} />
+        </div>
+      )}
+
       {/* Phase default assignees (E11-S02) — one default person per phase; new
           matters route that phase's steps to them unless a step overrides below. */}
       {definitionId && definition && (
@@ -233,10 +241,10 @@ function StepSettingsEditor({ definitionId }: { definitionId: string }) {
 
   const { data: staff = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     // #168/#192: staff only — a view-only professional cannot do a step's work.
     select: (users: PortalUser[]) => users.filter((u) => u.role !== 'client' && u.role !== 'professional'),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
 
   const { data, isLoading } = useQuery({
@@ -519,10 +527,10 @@ function AssignmentsEditor({
 
   const { data: staff = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     // #168/#192: staff only — a view-only professional cannot do a step's work.
     select: (users: PortalUser[]) => users.filter((u) => u.role !== 'client' && u.role !== 'professional'),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
 
   const { data: phaseData, isLoading } = useQuery({

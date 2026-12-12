@@ -1,9 +1,17 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import BottomNav from './BottomNav';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+
+function PageLoading() {
+  return (
+    <div className="flex items-center justify-center py-24" role="status" aria-label="Loading">
+      <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-600" />
+    </div>
+  );
+}
 
 export default function AppLayout() {
   useDocumentTitle(); // #177: tab title follows the current route
@@ -45,7 +53,10 @@ export default function AppLayout() {
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         <TopBar onMenuClick={() => setSidebarOpen(true)} />
         <main className="app-main flex-1 overflow-y-auto pb-16 md:pb-0">
-          <Outlet />
+          {/* #432: pages are lazy chunks (routes/appRoutes.tsx). */}
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

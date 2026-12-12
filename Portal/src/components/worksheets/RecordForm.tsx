@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { ArrowLeft, Loader2, Trash2 } from 'lucide-react';
-import type { CellValue, MatterRef, WsRecord, WsSheet } from '../../api/worksheets';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Eye, EyeOff, Loader2, Trash2 } from 'lucide-react';
+import { revealWorksheetSecret, type CellValue, type MatterRef, type WsRecord, type WsSheet } from '../../api/worksheets';
 import { formatDate, staffOptions } from '../../lib/worksheets';
 import WorksheetImage from './WorksheetImage';
 import MatterPicker from './MatterPicker';
@@ -39,14 +39,49 @@ export default function RecordForm({
   const [pickedRefs, setPickedRefs] = useState<Record<string, MatterRef>>({});
   const set = (key: string, v: string) => setDraft((d) => ({ ...d, [key]: v }));
 
+  // LT #387: editing a row loads its saved password INTO the box, so what the
+  // box shows is what is saved, and emptying it removes the password. The
+  // column is sent only when the person changed it: if the password could not
+  // be loaded, an empty box still means "keep it".
+  const secretCols = columns.filter((c) => c.secret && record?.secretsSet?.[c.key]);
+  const [savedSecret, setSavedSecret] = useState<Record<string, string>>({});
+  const [secretState, setSecretState] = useState<Record<string, 'loading' | 'ready' | 'failed'>>(
+    () => Object.fromEntries(secretCols.map((c) => [c.key, 'loading' as const])),
+  );
+  const [showSecret, setShowSecret] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!record) return;
+    let live = true;
+    for (const c of secretCols) {
+      revealWorksheetSecret(sheet.key, record.id, c.key)
+        .then((r) => {
+          if (!live) return;
+          setSavedSecret((m) => ({ ...m, [c.key]: r.value ?? '' }));
+          setDraft((d) => ({ ...d, [c.key]: d[c.key] ? d[c.key] : r.value ?? '' }));
+          setSecretState((st) => ({ ...st, [c.key]: 'ready' }));
+        })
+        .catch(() => { if (live) setSecretState((st) => ({ ...st, [c.key]: 'failed' })); });
+    }
+    return () => { live = false; };
+    // Loaded once per record opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record?.id]);
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const values: Record<string, CellValue> = {};
     for (const c of columns) {
       if (c.type === 'computed') continue;
-      // #279: a password is sent exactly as typed, and only when one was typed —
-      // an empty box keeps the saved password.
-      if (c.secret) { if ((draft[c.key] ?? '').trim()) values[c.key] = draft[c.key]; continue; }
+      // #279: a password is sent exactly as typed. LT #387: on an edit it is sent
+      // only when changed — and sent empty when the person cleared the box,
+      // which removes the saved one. A box whose password could not be loaded
+      // is sent only when something was typed.
+      if (c.secret) {
+        const typed = draft[c.key] ?? '';
+        if (record && secretState[c.key] === 'ready') { if (typed !== (savedSecret[c.key] ?? '')) values[c.key] = typed; }
+        else if (typed.trim()) values[c.key] = typed;
+        continue;
+      }
       const raw = (draft[c.key] ?? '').trim();
       const next: CellValue = raw === '' ? null : c.type === 'number' && Number.isFinite(Number(raw)) ? Number(raw) : raw;
       const before = record?.values[c.key] ?? null;
@@ -105,13 +140,25 @@ export default function RecordForm({
           }
           if (c.secret) {
             const saved = !!record?.secretsSet?.[c.key];
+            const state = secretState[c.key];
             return (
               <div key={c.key}>
                 <label htmlFor={id} className="input-label">{c.label}</label>
-                <input id={id} type="password" autoComplete="new-password" value={draft[c.key] ?? ''}
-                  onChange={(e) => set(c.key, e.target.value)} className="input-field px-4 py-3"
-                  placeholder={saved ? 'Saved — type a new one to change it' : ''} />
-                {record && saved && (
+                <div className="relative">
+                  <input id={id} type={showSecret[c.key] ? 'text' : 'password'} autoComplete="new-password" value={draft[c.key] ?? ''}
+                    onChange={(e) => set(c.key, e.target.value)} className="input-field px-4 py-3 pr-12"
+                    disabled={state === 'loading'}
+                    placeholder={state === 'loading' ? 'Loading…' : saved && state === 'failed' ? 'Saved — type a new one to change it' : ''} />
+                  <button type="button" onClick={() => setShowSecret((m) => ({ ...m, [c.key]: !m[c.key] }))}
+                    aria-label={showSecret[c.key] ? `Hide ${c.label}` : `Show ${c.label}`}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 min-h-11 min-w-11 flex items-center justify-center text-ink-muted hover:text-ink">
+                    {showSecret[c.key] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {record && saved && state === 'ready' && (
+                  <p className="text-xs text-ink-faint mt-1">Clear the box and save to remove the saved password.</p>
+                )}
+                {record && saved && state === 'failed' && (
                   <div className="mt-1"><SecretCell sheetKey={sheet.key} recordId={record.id} column={c} isSet /></div>
                 )}
               </div>

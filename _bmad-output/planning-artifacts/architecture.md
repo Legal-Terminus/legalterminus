@@ -511,6 +511,19 @@ Request
 
 `verifyToken` and `requireRole` already exist in `backend/src/middleware/auth.middleware.js` and are unchanged. New routes simply import them.
 
+**Client address (`req.ip`) and rate limits** (weekly maintenance 2026-12-06, ported from
+Ambyflow SEC NV-4). `app.set("trust proxy", trustProxy)` with the per-hop function in
+`backend/src/config/trustProxy.js`: the socket peer (Cloud Run's front end) is always
+trusted, any further X-Forwarded-For hop only if it is a Google proxy address — which is what
+Firebase Hosting puts in front of Cloud Run. So `req.ip` is the real client on both the
+Hosting path (`[client, google-proxy]`) and the direct Cloud Run path (`[client]`), and an
+entry a caller prepends is never believed. Before this, `trust proxy` was unset and every user
+shared one bucket in the global limiter (1000 / 15 min per instance) and in the Firestore-backed
+strict limiter (20 / 15 min for auth, payment, contact). Both limiters set
+`validate: { forwardedHeader: false }` because Hosting also sends the RFC 7239 `Forwarded`
+header and the key is derived from X-Forwarded-For on purpose. Tests:
+`backend/src/__tests__/trustProxy.test.js`.
+
 **Error response convention** (all API errors):
 ```json
 {
@@ -1094,7 +1107,7 @@ The existing `verifyToken` middleware in `backend/src/middleware/auth.middleware
 
 ```js
 // Decodes: { uid, email, role, iat, exp, ... }
-const decoded = await admin.auth().verifyIdToken(token);
+const decoded = await getAuth().verifyIdToken(token); // getAuth from firebase-admin/auth
 req.user = decoded;
 ```
 
@@ -1797,6 +1810,15 @@ the client notifies the client only (`matter_message`); internal staff messages
 notify only @mentioned colleagues (`matter_mention`), and the mention picker
 (`listMentionableStaff`) lists the whole team minus seeded test accounts.
 
+**A client's document submit (#358)** uses the same rule, with the step the
+documents were uploaded for instead of the current step
+(`resolveClientMessageRecipients(db, task, authorUid, { stepNumber })`; a document
+with no step falls back to the current step). `documentSubmitNotify.service.js`
+groups a batch by step and then by person, so each person gets ONE in-app
+notification (`email: false`) and ONE email from the internal template
+`documents_submitted_team` per Submit; no CC. A staff submit keeps the single
+in-app notice to the matter's owner (else the step's assignee).
+
 ## Rich text limits, one email per event, report filters and Back (#194, #207, #208)
 
 **One gate for user-authored rich text.** `prepareRichText(raw, { what })` in
@@ -1888,8 +1910,8 @@ A temporary second deployment in the SAME project: Hosting site
 
 - **Database selection.** `FIRESTORE_DATABASE_ID` (backend) and
   `VITE_FIRESTORE_DATABASE_ID` (Portal, website) select a named database. Unset —
-  as in production — the default database is used. `admin.firestore()` cannot
-  select a named database; `getFirestore(app, id)` does.
+  as in production — the default database is used. `getFirestore(app)` returns the
+  default database; `getFirestore(app, id)` selects a named one.
 - **Accounts are shared with production**, and a role is a claim on the account.
   Test and real accounts are kept apart in BOTH directions, by address: a test
   account is one on the reserved `.test` domain.
@@ -1915,6 +1937,27 @@ A temporary second deployment in the SAME project: Hosting site
 and waits for its required reviewers. Before this, every push to `main` deployed
 to production from a workflow named "Deploy to QA". Unfinished work is merged
 switched off. The full procedure is `docs/delivery.md`.
+
+**Website content bypass (2026-11-30).** `deploy-website-content.yml` (manual, `main`
+only) deploys `Frontend/` alone to QA, then to production in the GitHub Environment
+`website`, which has no reviewers — the firm publishes blog posts and page copy
+without a release. Safety is a path check, not a person: the run refuses if anything
+shipped with the website other than `CONTENT_PATHS` (`src/data`, `src/Components`,
+`src/Pages`, `src/assets`, `public/blog-images`, `public/blog-content`) differs from
+the last `v*-lt.*` tag. The workload identity condition accepts `website` only from
+`refs/heads/main`. Consequence: a component merged to `main` can go live before the
+next tag, so rule 2 of `docs/delivery.md` covers content folders too. How-to and
+rules: `docs/website-content.md`.
+
+The pipeline also runs by itself on a merge to `main` touching content; when code is
+pending it skips the deploy (a manual run fails). Overwrite protection:
+`content-guard.yml` runs `Frontend/scripts/check-content.mjs --base origin/main` on every
+PR (refuses removed posts/pictures unless labelled `remove-content`, and half-added
+posts); `deploy-production.yml` refuses a Frontend deploy from a commit with newer
+content on `main` (`allow_content_rollback` overrides). Blog SEO: `blogData.js` is the
+single source. `scripts/blog-routes.mjs` feeds the sitemap and the prerender, and
+`SeoHead` derives `/blog/<slug>` title, description and `og:image` from it. The skill
+`.claude/skills/publish-website-content` drives the whole flow for non-technical staff.
 
 ## The price catalogue (E24-S01)
 
@@ -2926,6 +2969,27 @@ Portal and Frontend set `"overrides": { "@grpc/grpc-js": "^1.14.7" }`. grpc-js i
 used only by Firestore's Node entry point; the browser bundles never contain it.
 Drop the override once a firebase release depends on a fixed grpc-js.
 
+**Major upgrades of 2026-12-07 (#422).** Backend `firebase-admin` 14 and the web
+`firebase` 13 (Portal, Frontend, MobileApp).
+- *firebase-admin 14 has no `admin.*` namespace.* The default export no longer has
+  `auth()`, `firestore()`, `storage()`, `credential` or `apps`. Backend code imports
+  from the modular entry points (`firebase-admin/app`, `/auth`, `/firestore`,
+  `/storage`); application code gets Auth from `getAuth()` in
+  `backend/src/config/firebase.js`, which no longer re-exports `admin`. It needs
+  Node 22+ (we run 26).
+- *firebase 13* changed only AI Logic, which we do not use; 13.4 loads Auth's external
+  scripts through a Trusted Types policy `firebase-js-sdk-policy`, which matters only
+  if a CSP ever adds `trusted-types` (none does).
+- *`@capacitor-firebase/authentication` 8.x declares `firebase ^12.6.0`* as an optional
+  peer. Portal and MobileApp override it to `$firebase`: the plugin's web layer, the
+  only part that uses the `firebase` package, never runs, because the Portal imports
+  the plugin only inside the native app and signs in with `skipNativeAuth: true`.
+  Remove the override when the plugin's 9.x (built for firebase 13) is adopted.
+- *Capacitor stays on 8* until `@capacitor-firebase/authentication` 9 is published:
+  under Capacitor 9's SwiftUI entry point the 8.x plugin never receives the sign-in
+  return URL on iOS, and 9.x drops CocoaPods, so the iOS project moves to SPM in the
+  same change. See the #422 notes in `epics.md`.
+
 ## CORS allowlist (2026-10-31)
 
 `backend/src/config/corsOrigins.js` replaces patterns that matched every `*.web.app` and
@@ -3462,3 +3526,277 @@ shape, vets a request-supplied object key or prepares a value for a log line. Ru
 - **Log values** go in pino fields through `logValue` (CR/LF collapsed, length capped), never
   interpolated into the message.
 - A new cleaner imports from this module rather than adding its own copy.
+
+## Report filters, exports, payment status at creation, audit and admin remarks (#365–#370, 2026-11-28)
+
+**One filter rule for the task reports (#366).** `reportFilters.service.js`
+(`reportFiltersOf`, `matchesReportFilters`) is the only place the report bar's
+Status / Service / Payment / From / To are applied. The All, Completed, Pending
+and Master Sheet handlers read their matters (Completed and Pending narrowed by
+status in the query) and filter in memory. Firestore queries per filter combination
+needed a composite index each and failed on the uncovered ones; LT's matter count
+makes the in-memory pass cheap. Service matches `serviceKey` (what the dropdown
+sends), with `workflowType` / `workflowDefinitionId` still accepted. Dates are
+compared as India calendar days, inclusive at both ends. Completed applies the
+range to `updatedAt` (completion), the rest to `createdAt`.
+
+The Payment filter takes two derived values besides a status: `due`
+(`hasAmountDue`: `amountDue > 0` on a matter not cancelled / rejected / archived)
+and `received` (`amountPaid > 0`). Revenue Analytics' Outstanding (card and
+service-wise) uses `hasAmountDue` too, so each card is exactly the Master Sheet
+list it links to (#365): Collected → `received`, Outstanding → `due`, Total Fees →
+unfiltered. The duplicate `pending` figure stays in the API response for old
+callers; the page no longer shows it.
+
+**Exports are of what is on screen (#369).** `DataGrid` takes `exportFileName`
+(+ `exportCsv`, `exportColumns`) and exports `getPrePaginationRowModel()` — the
+rows after the page's server filters, the search box and the column filters, in
+the current sort, across all pages — by default from the visible columns' values
+(so a column's accessor should return a readable value, not a code). It also
+reports those rows (`onFilteredRowsChange`), which the Master Sheet uses for its
+totals line and the **Due by client** panel (#370, computed in the browser from
+the rows on screen). `exportToCsv` writes UTF-8 with a BOM for Excel.
+
+**Payment status is derived at creation too (#367).** `createTask` stores
+`deriveRollup(cost, received).paymentStatus` whenever a total cost is given; the
+form's choice is kept only for an unpriced matter. So every writer (creation, the
+ledger, the transition engine) uses the same rule.
+
+**Review marks (#368, #369)** live on the matter document and are staff-only
+(stripped in `projectTaskForClient`): `auditStatus` ('audited' | 'unaudited',
+absent = un-audited) + `auditedAt/By/ByName`, and `adminRemarks` +
+`adminRemarksAt/By`. Written only by `matterReview.controller.js` through
+routes: `PUT /api/tasks/:id/admin-remarks` (admin) and `PUT /api/tasks/:id/audit`
+(admin and manager — owner, 28 Nov).
+Audited requires `paymentStatus === 'fully_paid'` and nothing due; each audit
+change writes an `AUDIT_SET` event (staff history). Neither touches `updatedAt`.
+
+**GST filing date required (#294, 28 Nov).** `transitionTask` refuses a forward
+event (`COMPLETE_STEP`, `BRANCH_DECISION`, `GOVT_APPROVE`, `CLIENT_APPROVE`) on a
+GST return matter's GSTR-1 / GSTR-3B filing task with no saved date
+(`filingDateMissingFor`, matched in authored order like the tags and the sheet);
+`checkFilingDate` refuses removing the date of a completed filing task.
+
+## GST return matters: one schedule, back periods, carry-forward (#380–#387, 2026-12-03)
+
+**One schedule per client.** GST return matters repeat only from the client's `gstReturnFrequency`
+(#219 sweep, `gstReturns.service.js`). A GST return matter (a service linked to the GST Return
+Filing sheet, `gstReturnServiceKeys()`) never stores `recurrence`: "Repeats" at creation calls
+`setClientGstFrequency` (gstSchedule.service.js) instead, and `runRecurringSweep` /
+`listRecurringDue` filter GST return matters out. Reason: both schedules were on for every GST
+client, so each month would have produced two matters. `PUT /api/tasks/:id/gst-auto-creation {on}`
+(admin, manager) is the Stop / Resume switch; it writes the client's setting (restarting
+`gstReturnFrequencySetAt`, so nothing back-dated opens) and an event on the matter.
+
+**Approval (#383).** `createTask` reads `req.gstAutoApprove` — set only by the GST sweep and the
+back-period creation on the request object, never from the body (the schema is strict) — and then
+skips the no-payment approval gate, stamping `autoApprovedAt` and a TASK_APPROVED event. The sweep
+sets it when `clientHasApprovedGstMatter` (any GST return matter of the client not pending / rejected).
+
+**Back periods (#385).** `gstStartPeriod` on `POST /api/tasks` → `createGstBackPeriods`: periods from
+`backPeriods(frequency, startKey, indiaDate())` (the sheet's `periodOptions`, so the same 24 / 8
+choices), minus those the client already has for the same organisation (period of a hand-opened
+matter = `periodObjectOf`, plus `gstReturnRuns` for the client's own organisation). Each period is
+created through `createTask` with `req.gstFilingPeriod`, like the sweep; the first with the
+request's body, the rest unpaid and auto-approved. Response: `{ id, created[], skipped[] }`.
+
+**Sheet carry-forward (#387).** Pure rules in `gstReturnSheet.service.js` (`periodRank`, which orders
+months and FY quarters by their last month; `carryForwardFor`; `laterRows`); I/O in
+`gstReturnSheetSync.service.js`: new rows take `gst_user_id`, `constitution` and the sealed
+`gst_password` from the client's latest earlier row; `carryForwardEdit` (called by `updateRecord`)
+writes an edit to the later rows. A client's rows = rows linked to any of their matters + rows with
+their GSTIN. `splitSecretValues` returns `cleared` (a secret column sent blank); only `updateRecord`
+acts on it (FieldValue.delete). The edit form sends the password only when changed.
+
+**Storage report (#382).** Measured from the bucket (`getFiles`), not from document records — the
+browser uploads straight to storage, so records never had a size. `storageUsage.service.js` is pure
+(objects + task→client map in, totals out). `confirmUpload` now also stores `sizeBytes`.
+
+**Smaller.** Document `remarks` (#384, ≤ 500, set at signed-upload-url); Pay Now for `not_paid`
+matters with an amount due (#380, `payNowRefusal`); Professional in the user form (#381).
+
+## Registers filled from matters; professional as a matter's client (#393, #394, 2026-12-04)
+
+**Registers (#394).** The GST Return Filing register keeps its own sync (#279). Every other register
+with a linked service uses `matterSheetSync.service.js`: due on read (listRecords, first page), the
+same lock / recency document (`system/worksheetSync_<book>`, so `waitForSheetSync` works for both),
+and a FULL re-derivation of the register's matters each run (no watermark) — volumes are small, and it
+is what makes historical matters and client-profile edits appear with no trigger in the client or
+matter code. Pure rules in `matterSheet.service.js`: `SOURCES` (column key → portal value; only
+columns the register has), select columns take only a value from their own option list, `sheetForMatter`
+(first sheet that links the service), `mergeMatterRow` (last change wins, generic `keys`). Rows carry
+`sourceMatterId`, `derived`, `source: 'matter'`. Matter → sheet only.
+
+**Professional as client (#393).** `professionalAsMatterClient` middleware on `tasks.routes.js`, mounted
+before `denyReadOnlyRoles`: for a `professional` on `/:taskId…` whose matter's `clientUid` is theirs,
+`req.user.role` becomes `client` (`actingAsClient`). Every handler's existing client checks then apply
+unchanged (`clientCanSeeMatter` matches on uid). The professional list adds the `clientUid == uid`
+query; `getTask` adds `viewerRole: 'client'`, which the matter page uses as its role.
+
+**Document remarks (#384, 4 Dec).** Required: `signedUploadUrlSchema.remarks` `min(1)`; `submitDocuments`
+refuses drafts without remarks; `PATCH /:taskId/documents/:docId/remarks` (draft only; uploader or staff).
+
+
+## Recurring services: one engine for every periodic service (#398–#403, 2026-12-06)
+
+**Why.** Six tickets asked for GST's behaviour on TDS return, TDS payment, EPF, ESI and EPF & ESI, plus a
+reminder. Copying GST five times would have left six engines. Every recurring service now runs on one
+engine; GST is its first user, with no change in behaviour (owner: "all workflows should use new modules").
+
+**Families** (`recurringFamilies.service.js`). A family = one recurring service: data plus the rules that
+differ — `isMatter`, `frequencyOf`, `filingSteps`, `runId`, `matterName`, `serviceKeyFor`, `templateKey`,
+`reminderTemplateKey`, `emailVars`, `subjectFallback`, `subscriptionOf` / `setSubscription` /
+`subscribersQuery`, `autoCreationOf`, `isApprovedMatter`, notice texts. Callers never ask "is it GST?".
+- **GST** (`gstFamily`): built from the existing GST rules — the GST sheet's linked services, the client's
+  `gstReturnFrequency`, `gstReturnRuns/{client}__{period}`, the GSTR-1 / GSTR-3B title rules, the
+  `gst_return_*` templates. Only its reminder day is a setting (on its catalog entry, `recurring.reminderDay`).
+- **Any other service** (`catalogFamily`): `serviceCategories/{cat}.services[key].recurring =
+  { frequency: monthly | quarterly | client, filingStep, reminderDay, dueKeys }`, set by the service page's
+  Repeats card (`PUT /api/service-config/:cat/:key/recurring`, admin, Zod). Client opt-in:
+  `users/{uid}.recurring[key] = { frequency, setAt, active }` + `recurringServiceKeys` (queried with
+  array-contains), via `PUT /api/portal/users/:uid/recurring`. Period ids `{client}__{key}__{period}`; its
+  periods carry `filingPeriod.family = key` (GST's never do, so `isGstReturnMatter` excludes them).
+- Templates `recurring__<key>__request` / `__reminder` come from `recurringTemplateDefs()` and are merged
+  into the editable templates (`allTemplateDefs`); a service may carry its own default text.
+
+**What runs on families** (`gstReturns.service.js` sweep and `openFamilyMatter`; `recurringMatters.service.js`
+tags, first email, every email's subject, filing-date checks; `tasks.controller.js` back periods, Repeats on
+create, stop / resume, #167 exclusion, list labels; `gstFiling.controller.js` saving a filing date).
+Approval (#383) is per service, per client. The GST Return Filing sheet keeps its own sync (#279).
+
+**Reminders (#403)** (`recurringReminders.service.js`). Daily, own lock, from 09:00 IST: for each family
+with a reminder day, its open matters for the period being filed this month that are still on their first
+task (service order, payment gate skipped) with no client document get the reminder email once
+(`recurringReminders/{taskId}` created first) and a `REMINDER_SENT` event. Quarterly: 5 July for Q1.
+`POST /api/internal/run-recurring-reminders` (scheduler / admin; `asOf` on test environments).
+
+**Proof GST is unchanged** (`backend/scripts/gst-golden`). One fixed set of scenarios run through the
+code's own functions on QA (`qa-data` only): 35 synthetic (sweep, approval, back periods, stop / resume,
+Repeats, filing dates, tags, sheet) and 13 on real GST matters cloned read-only from production with every
+personal detail replaced (production checked unchanged afterwards). Run on v1.6.0-lt.32 and on the new
+code the same day, `compare.mjs` reports IDENTICAL; a one-character GST change shows as 37 differences.
+
+**TDS return due dates (#398).** Statutory rule kind `month_end_after` { monthsAfter, monthsAfterFor }:
+the last day of the month N months after the period's last month (`tds_return_q`: 1, March → 2), so
+31 Jul / 31 Oct / 31 Jan / 31 May. A dated override still extends one quarter.
+
+**Email fill-ins and default wording (follow-ups, 2026-12-06).** `familyEmailVars` (not GST's
+`emailVars`) adds the period as the firm writes it — `quarterName`, `periodRange`, `financialYear`,
+`monthName` — from the pure `shared/workflows/recurringPeriodVars.js`. A recurring template's default text
+is, in order: the service's own `recurring.templates`, the firm's wording shipped per service key
+(`recurringTemplateDefaults.js`: TDS return #398; EPF / ESI / EPF & ESI #400–#402), the generic text
+(`recurringTemplateDefault`). A `client`-frequency service has a request and a reminder template per
+frequency (`recurring__<key>__request_monthly` …; `family.templateKey(f)` / `reminderTemplateKey(f)`);
+each carries `legacyKey`, so a stored edit of the old single key is used until the firm edits the new one.
+
+**Per-month day exception (#399).** `day_of_month` may carry `dayFor: { 'MM': day }` (MM = the period's
+month; the day is in the following month, validated against that month's length, so it is never clamped).
+`tds_payment` = day 7, `dayFor: { '03': 30 }` (March's TDS is due 30 April).
+
+**Registers with one row per period (#398, TDS Sheet).** A book may set `periodDefault`
+('quarterly' for TDS) and a `period` column in its record key (TDS: TAN + Return Period). A row typed or
+uploaded without a period gets the period being filed now (`withDefaultPeriod`), so the firm's Excel still
+updates by TAN. The #394 register sync gives a recurring matter's row its period, copies the columns
+marked `carryForward` from the client's latest earlier row (`sourceClientUid`) before the key is made,
+and fills the columns set under "Filled from the matter" (`sheets[key].filledFrom = { column: { kind:
+step_done | step_filing_date, step } }`, saved with the columns, Zod + `cleanFilledFrom`) — last change
+wins, as for every derived cell.
+
+
+**Filing task may be an authored final step (#400, 2026-12-07).** `recurring.filingStep` can name any
+materialised step, including an authored `final` one ("Filing of TDS Return"); only the synthetic end marker
+(`isSyntheticFinalStep`) is excluded from the Repeats card's list. The FILING_DATE_REQUIRED gate runs on the
+active step for `COMPLETE_STEP`, which is how an authored final step is completed.
+
+**Several filing dates per service (#400, 2026-12-12).** `recurring.filingSteps: [{ step, label }]` (≤ 6, one
+per task) replaces `recurring.filingStep`, which is read as `[{ step, label: 'Filing' }]` until the service is
+saved again (the save drops it). A catalog family's `filingSteps(steps)` returns one `{ form: label, step }`
+per tag; everything downstream (gate, Add Filing Date, tags, sheet `step_filing_date:N`) was already per task.
+
+**Per-period company sheets (#398, 2026-12-12).** A company sheet with `periodDefault` (TDS) exposes
+`frequency`, so it gets the Return Period filter. An edit to its `carryForward` columns is copied to the same
+client's later-period rows (`carryForwardSheetEdit`, client = `sourceClientUid`, else TAN; key columns never
+copied), and a new period's row is seeded from the latest earlier period (`latestEarlierRow`).
+
+**Client profile numbers; values recorded on a task; reminders after N days; EPF & ESI Sheet (#398, #403,
+#446, 2026-12-12; Ambyflow Stories 48.7–48.10, PR #57, ported by content).**
+- **TAN / EPF / ESI numbers are profile data** (`users.tanNumber`, `epfNumber`, `esiNumber`) and fill the
+  sheets' `tan`, `epf_no`, `esi_no` columns (matterSheet SOURCES). A new period's row also carries from
+  unlinked (uploaded) rows with the client's TAN or company name (`carrySourceRows`), and adopts an unlinked
+  row whose key is known only after the carry. Passwords stay sealed on the sheets, never on the profile.
+- **Values recorded on a task:** `step.recordFields` (≤ 6, date / text, `required`) in the workflow, rules in
+  `shared/workflows/recordFields.js`; step doc `recordedValues`, written only by
+  `PUT /api/tasks/:taskId/steps/:stepNumber/values` (`stepValues.controller.js`); 409 `VALUES_REQUIRED` on the
+  filing-date gate's events; hidden from clients; worksheet `filledFrom` kind `step_value`. Chosen over
+  stretching filing tags (one date per task) for the four values of "Filing of TDS Return".
+- **Reminder after N days:** `recurring.reminderAfterDays` beside `reminderDay`, exclusive (`reminderRule`);
+  India date of `createdAt` + N, any period, `CATCH_UP_DAYS = 7`.
+- **EPF & ESI Sheet** (`epf_esi`): monthly, serial, key Name + Return Period, no default linked services;
+  `step_done` picks the column's own word (Filed / Pending).
+
+## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
+
+**Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday
+(50k free) on a small data set (129 users, 92 matters). The cost was how often things were re-sent
+and re-read, not how much data there is.
+
+**Website (#433, #435).**
+- Blog text stays in `Frontend/src/data/blogContent.js` (the firm's publishing flow and the content
+  guard are unchanged). The Vite plugin `Frontend/scripts/vite-blog-posts.mjs` serves it as virtual
+  modules: `virtual:blog-posts` maps each slug to `() => import('virtual:blog-post/<slug>')`, so each
+  post is its own content-hashed chunk. `BlogPost.jsx` never imports `blogContent.js`.
+- Images are sized to their largest display size and saved as WebP at q72–85; new pictures follow
+  the 300 KB rule in `docs/website-content.md`. Hosting caches `**/*.@(webp|png|jpg|jpeg|gif|svg|avif|ico)`
+  for 7 days; the rule sits before `/assets/**` so hashed assets keep `immutable`.
+
+**Portal bundle (#432).**
+- Pages are `React.lazy` in `Portal/src/routes/lazyPages.ts`; `AppLayout` wraps the `<Outlet>` in
+  `<Suspense>`, so the shell stays while a page loads.
+- `Portal/vite.config.ts` → `build.rolldownOptions.output.codeSplitting.groups`, by priority: react
+  (with router), firebase, tanstack, lucide, capacitor, tiptap, xyflow/dagre, xlsx, jszip, then a
+  catch-all `vendor` limited to `$initial` modules. Priority matters: a group takes its captured
+  modules' dependencies, so react must be captured before tiptap or react-dom lands in the editor chunk.
+- `main.tsx` handles `vite:preloadError` (an old tab asking for a chunk a new deploy removed) by
+  reloading once; a second failure within 30 s shows the error page instead of looping.
+
+**Firestore reads (#431).**
+- *Change check:* `GET /api/tasks/:taskId/version` (`matterVersion.controller.js`, same access rule
+  as `GET /:taskId`) returns four opaque hashes — `matter` (task `updatedAt`, newest step `updatedAt`,
+  status, current step), `events` (count), `documents` (count + `docsChangedAt`), `messages` (count +
+  `messagesChangedAt`). Cost: about 5 reads (count() is 1 read per 1,000 entries).
+  `middleware/matterChange.middleware.js` stamps `docsChangedAt` / `messagesChangedAt` after any 2xx
+  non-GET under `/:taskId/documents` and `/:taskId/messages`, mounted on the paths so new routes are
+  covered. The Portal hook `useMatterChangeWatch` polls every 30 s and invalidates only the changed
+  part; the full queries keep a 5-minute safety-net interval. Chat polls every 10 s while its composer
+  has focus.
+- *Notifications:* `GET /api/notifications` reads the newest 50 (`recipientUid, createdAt desc`);
+  `GET /api/notifications/unread-count` is a count() aggregate. The bell polls the count every 2 min;
+  the list is fetched when opened and again when the count moves. Prune of read notifications older
+  than 7 days is its own bounded query (`recipientUid, read, createdAt`). Both indexes are in
+  `firestore.indexes.json`. Production deploys the API before the indexes finish building, so on
+  FAILED_PRECONDITION (`isMissingIndex`) the list and count fall back to the old unbounded read.
+- *Users:* `GET /api/portal/users/staff` (admin, manager) returns non-client users in picker fields
+  only, cached 60 s per instance and cleared after any user write in `portalUsers.controller.js`.
+  `resolveUserNames` and the history feed share a 60 s per-instance cache of name fields.
+- *Incremental reads:* `GET /api/tasks/:id/events?since=` (inclusive, event `id` returned) and
+  `GET /api/notifications?since=`; the Portal merges by id and does a full read every 5 min. Read
+  flags are set in the Portal cache on mark-read, since a `since` read never returns old items.
+- *My Tasks:* admins and managers: `collectionGroup('steps').where('status','==','active')`
+  (existing collection-group index), filtered to the basket (`inMyBasket`), then `getAll` of those
+  matters only. On a query error it falls back to the old read of every open matter. No
+  `activeStep` copy on the matter: 17 modules write steps, so a copy would drift.
+- *Create Matter picker:* `GET /api/portal/users/picker` (admin, manager): every user in picker
+  fields (`toPickerRow`), 60 s cache. Both user caches are dropped after any non-GET request
+  through `portalUsers.routes.js`.
+- *Read meter:* `middleware/readMeter.middleware.js` on `/api`; hot handlers call `noteReads(req, n)`;
+  logged at `debug` per request. The bill's truth stays the Monitoring read_count metric.
+- *Timers:* Portal polling never runs in a hidden tab (`refetchIntervalInBackground: false`).
+
+## Content-Security-Policy (#423, 2026-12-07)
+
+One policy for the website and the Portal, as a Firebase Hosting header on `**` (`firebase.json`,
+`firebase.qa.json`; Hosting adds it to the Portal's Cloud Run responses too). It ships as
+`Content-Security-Policy-Report-Only` with `report-uri` and `report-to` → `POST /api/public/csp-report`, a
+public, log-only sink (per-IP limit, 16 KB, URLs reduced to origin + path). Enforcement is a later,
+separate change after a week of production reports. The mobile apps load their bundled Portal and are not
+covered. Rules for adding origins: `docs/agents/security.md` §6a.

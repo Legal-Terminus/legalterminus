@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import { request } from '@playwright/test';
-import { apiAs, createMatter, createPartPaidMatter, deleteMatter, getMatter } from './api';
+import { apiAs, createMatter, createNoPaymentMatter, createPartPaidMatter, deleteMatter, getMatter } from './api';
 
 /**
  * #220 Pay Now — a client pays exactly what is due on a part-paid matter, and
@@ -147,7 +147,28 @@ test.describe.serial('#220 Pay Now (simulated gateway)', () => {
     } finally { await client.dispose(); await admin.dispose(); }
   });
 
-  test('nothing part-paid is due: a fully paid matter has no Pay Now', async () => {
+  test('LT #380: a matter created with No Payment gets Pay Now once its amount is added', async ({ clientPage }) => {
+    const taskId = await createNoPaymentMatter();
+    matters.push(taskId);
+    const admin = await apiAs('admin');
+    try {
+      const res = await admin.patch(`/api/tasks/${taskId}/payment`, { data: { totalCost: 2500 } });
+      expect(res.ok(), await res.text()).toBe(true);
+    } finally { await admin.dispose(); }
+    expect((await getMatter(taskId)).paymentStatus).toBe('not_paid');
+
+    await clientPage.goto(`tasks/${taskId}`);
+    await clientPage.getByRole('button', { name: 'Payments', exact: true }).click();
+    await expect(clientPage.getByRole('button', { name: /Pay Now ₹2,500/ })).toBeVisible({ timeout: 15_000 });
+    const client = await apiAs('client');
+    try {
+      const order = await (await client.post(`/api/tasks/${taskId}/pay-now`, { data: {} })).json();
+      orders.push(order.orderId);
+      expect(order.amount).toBe(2500);
+    } finally { await client.dispose(); }
+  });
+
+  test('nothing is due: a fully paid matter has no Pay Now', async () => {
     const taskId = await createMatter(); // fully paid
     matters.push(taskId);
     const client = await apiAs('client');

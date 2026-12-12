@@ -38,8 +38,13 @@ const rows = [
     note: "Filed within 180 days of incorporation",
   },
   {
+    head: "Auditor Appointment",
+    range: "₹200 – ₹600",
+    note: "Filed within 30 days of incorporation",
+  },
+  {
     head: "Total Out-of-Pocket (typical)",
-    range: "₹3,842 – ₹16,142",
+    range: "₹4,042 – ₹16,742",
     note: "Lower than PLC; varies by state and capital",
     isTotal: true,
   },

@@ -1,6 +1,6 @@
 import React from "react";
 import "./AddTypes.css";
-import typesIllustration from "../../assets/pvtltd-types.png"
+import typesIllustration from "../../assets/pvtltd-types.webp"
 
 
 const AddTypes= () => {
@@ -9,7 +9,7 @@ const AddTypes= () => {
       <div className="Add-typestypes-container">
         {/* Left graphic */}
         <div className="Add-typestypes-illustration-wrap">
-          <img
+          <img loading="lazy" decoding="async"
             src={typesIllustration}
             alt="Types of Private Limited Company"
             className="Add-typestypes-illustration"

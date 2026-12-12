@@ -323,8 +323,8 @@ function normaliseCc(cc, to) {
 async function gstSubjectOf(taskId) {
   if (!taskId) return null;
   try {
-    const { gstEmailSubjectForMatter } = await import('./gstMatterTags.service.js');
-    return await gstEmailSubjectForMatter(taskId);
+    const { emailSubjectForMatter } = await import('./recurringMatters.service.js');
+    return await emailSubjectForMatter(taskId);
   } catch (err) {
     logger.warn({ err: err?.message, taskId }, '[email] GST subject lookup failed; standard subject used');
     return null;

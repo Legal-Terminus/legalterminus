@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { verifyToken, denyReadOnlyRoles } from '../middleware/auth.middleware.js';
 import {
   listNotifications,
+  unreadCount,
   markRead,
   markAllRead,
 } from '../controllers/notifications.controller.js';
@@ -15,7 +16,8 @@ router.use(verifyToken);
 // new route cannot accidentally grant them write access.
 router.use(denyReadOnlyRoles);
 
-router.get('/', listNotifications);            // the current user's notifications
+router.get('/', listNotifications);            // the current user's newest notifications
+router.get('/unread-count', unreadCount);      // #431: what the bell polls
 router.patch('/read-all', markAllRead);        // mark all unread as read
 router.patch('/:id/read', markRead);           // mark one as read
 

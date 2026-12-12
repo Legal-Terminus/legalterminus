@@ -46,17 +46,17 @@ async function openSheet(page: Page, label: string) {
 }
 const row = (page: Page, text: string) => page.locator('tr', { hasText: text });
 
-test('the dropdown lists all fourteen worksheets and team members see Worksheets in the menu', async ({ teamPage }) => {
+test('the dropdown lists all fifteen worksheets and team members see Worksheets in the menu', async ({ teamPage }) => {
   await teamPage.goto('dashboard');
   await expect(teamPage.getByRole('link', { name: 'Worksheets' }).first()).toBeVisible();
   await teamPage.goto('worksheets');
   // The options come from the API: wait for them before reading.
   const select = teamPage.getByLabel('Worksheet', { exact: true });
-  await expect(select.locator('option')).toHaveCount(14, { timeout: 20_000 });
+  await expect(select.locator('option')).toHaveCount(15, { timeout: 20_000 });
   const options = await select.locator('option').allInnerTexts();
   expect(options).toEqual([
     'Incorporation Sheet', 'Auditor Master Sheet', 'KYC Sheet', 'Annual Filing Sheet', 'ROC Register', 'Strike Off Sheet',
-    'Auditor Registration (ADT-3)', 'Startup Odisha Sheet', 'Startup India Sheet', 'GST Sheet', 'TDS Sheet', 'Udyam Sheet',
+    'Auditor Registration (ADT-3)', 'Startup Odisha Sheet', 'Startup India Sheet', 'GST Sheet', 'TDS Sheet', 'EPF & ESI Sheet', 'Udyam Sheet',
     'Professional Tax Sheet', 'FSSAI Sheet',
   ]);
 });
@@ -191,7 +191,8 @@ test('#280 the TDS Sheet has the firm\'s columns in the firm\'s order, starting 
   await openSheet(managerPage, 'TDS Sheet');
   const headers = (await managerPage.locator('thead th').allInnerTexts()).map((t) => t.trim()).filter((t) => t && t !== 'Actions');
   expect(headers.map((h) => h.toUpperCase())).toEqual([
-    'SL. NO.', 'COMPANY NAME', 'ASSIGNED TO', 'CHECKER', 'CLIENT', 'TAN NO', 'USER ID', 'TRACES PASSWORD', 'IT PASSWORD',
+    // LT #398: one row per quarter — Return Period after TAN NO.
+    'SL. NO.', 'COMPANY NAME', 'ASSIGNED TO', 'CHECKER', 'CLIENT', 'TAN NO', 'RETURN PERIOD', 'USER ID', 'TRACES PASSWORD', 'IT PASSWORD',
     'TDS DATA RECEIVED', 'EXCEL PREPARED', 'FINAL EXCEL MAIL TO CLIENT', 'CHALLAN PAID BY CLIENT',
     'SALARY (FORM 138) FILING DATE', 'NON-SALARY (FORM 140) FILING DATE', 'SALARY (FORM 138) PR NO',
     'NON-SALARY (FORM 140) PR NO', 'STATEMENT STATUS 26Q (FORM 140)', 'STATEMENT STATUS 24Q (FORM 138)',
@@ -199,6 +200,17 @@ test('#280 the TDS Sheet has the firm\'s columns in the firm\'s order, starting 
   for (const name of ['Add record', 'Upload Excel', 'Edit dropdowns', 'Download Excel']) {
     await expect(managerPage.getByRole('button', { name })).toBeVisible();
   }
+});
+
+test('LT #398 the TDS Sheet filters by Return Period: this quarter by default, older quarters listed', async ({ managerPage }) => {
+  await openSheet(managerPage, 'TDS Sheet');
+  const period = managerPage.getByLabel('Return period', { exact: true });
+  await expect(period).toHaveValue(/^Q[1-4] \d{4}-\d{2}$/, { timeout: 20_000 });
+  const options = await period.locator('option').allInnerTexts();
+  expect(options[0]).toBe('All periods');
+  expect(options.slice(1, 5).every((t) => /^Q[1-4] \d{2}-\d{2} \(/.test(t))).toBeTruthy();
+  await period.selectOption('');
+  await expect(period).toHaveValue('');
 });
 
 /** #280: the first active person the TDS "Assigned to" column lists (staff of the portal, by name). */

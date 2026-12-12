@@ -354,16 +354,21 @@ const COMPANY_SHEETS = [
   // options staff edit (Edit dropdowns) — except Assigned to and Checker, which
   // list the portal's staff (firm, 11 Nov). "Sl. No." is the row number, not data.
   {
-    key: 'tds', label: 'TDS Sheet', recordKey: ['tan'], serial: true,
+    // LT #398: one row per client per quarter (TAN + Return Period). Rows of a
+    // linked recurring service fill themselves; the client's columns marked
+    // `carryForward` are copied from its previous quarter's row.
+    key: 'tds', label: 'TDS Sheet', recordKey: ['tan', 'period'], serial: true, periodDefault: 'quarterly',
     fields: [
-      f('company_name', 'Company Name', 'text', { aliases: ['COMPANY', 'NAME OF COMPANY', 'DEDUCTOR', 'DEDUCTOR NAME'] }),
-      staff('assigned_to', 'Assigned to', { aliases: ['ASSIGNED', 'ASSIGN TO', 'ASSIGNED PERSON'] }),
-      staff('checker', 'Checker', { aliases: ['CHECKED BY'] }),
-      select('client', 'Client', [], { aliases: ['CLIENT NAME'] }),
-      f('tan', 'TAN NO', 'text', { aliases: ['TAN', 'TAN NUMBER', 'TAN NO.'] }),
-      f('user_id', 'USER ID', 'text', { aliases: ['USERID', 'LOGIN ID'] }),
-      f('traces_password', 'Traces Password', 'text', { aliases: ['TRACES PASSWORD', 'TRACES PWD', 'TRACES PSWD'] }),
-      f('it_password', 'IT Password', 'text', { aliases: ['INCOME TAX PASSWORD', 'IT PWD', 'IT PSWD'] }),
+      f('company_name', 'Company Name', 'text', { aliases: ['COMPANY', 'NAME OF COMPANY', 'DEDUCTOR', 'DEDUCTOR NAME'], carryForward: true }),
+      staff('assigned_to', 'Assigned to', { aliases: ['ASSIGNED', 'ASSIGN TO', 'ASSIGNED PERSON'], carryForward: true }),
+      staff('checker', 'Checker', { aliases: ['CHECKED BY'], carryForward: true }),
+      select('client', 'Client', [], { aliases: ['CLIENT NAME'], carryForward: true }),
+      f('tan', 'TAN NO', 'text', { aliases: ['TAN', 'TAN NUMBER', 'TAN NO.'], carryForward: true }),
+      f('period', 'Return Period', 'text', { aliases: ['PERIOD', 'QUARTER', 'RETURN PERIOD'] }),
+      f('user_id', 'USER ID', 'text', { aliases: ['USERID', 'LOGIN ID'], carryForward: true }),
+      // LT #398 (12 Dec, owner): sealed and masked like the GST password (#279).
+      f('traces_password', 'Traces Password', 'text', { secret: true, aliases: ['TRACES PASSWORD', 'TRACES PWD', 'TRACES PSWD'], carryForward: true }),
+      f('it_password', 'IT Password', 'text', { secret: true, aliases: ['INCOME TAX PASSWORD', 'IT PWD', 'IT PSWD'], carryForward: true }),
       select('tds_data_received', 'TDS Data Received', YES_NO, { aliases: ['DATA RECEIVED'] }),
       select('excel_prepared', 'Excel Prepared', YES_NO, { aliases: ['EXCEL PREPARE'] }),
       select('final_excel_mail', 'Final Excel Mail to Client', YES_NO, { aliases: ['FINAL EXCEL MAIL', 'FINAL EXCEL MAIL TO CLIENT'] }),
@@ -376,6 +381,29 @@ const COMPANY_SHEETS = [
       f('non_salary_pr_no', 'NON-SALARY (form 140) PR NO', 'text', { aliases: ['NON SALARY PR NO', 'NON-SALARY (FORM 26Q) PR NO'] }),
       f('statement_status_26q', 'STATEMENT STATUS 26Q (Form 140)', 'text', { aliases: ['STATEMENT STATUS 26Q', 'STATUS 26Q'] }),
       f('statement_status_24q', 'STATEMENT STATUS 24Q (Form 138)', 'text', { aliases: ['STATEMENT STATUS 24Q', 'STATUS 24Q'] }),
+    ],
+  },
+  {
+    // LT #446 (12 Dec) — EPF & ESI returns, one row per client per month, in
+    // the firm's column order. Rows of the linked EPF / ESI / EPF & ESI return
+    // services fill themselves (link them under Edit columns; no service is
+    // linked by default — firms name these services differently). EPF No. and
+    // ESI No. come from the client's profile; the two passwords are sealed and
+    // carried to the next month's row, like the TDS Sheet's (#398).
+    key: 'epf_esi', label: 'EPF & ESI Sheet', recordKey: ['company_name', 'period'], serial: true, periodDefault: 'monthly',
+    fields: [
+      f('company_name', 'Name', 'text', { aliases: ['NAME OF COMPANY', 'COMPANY', 'COMPANY NAME', 'ESTABLISHMENT', 'EMPLOYER NAME'], carryForward: true }),
+      f('epf_no', 'EPF No.', 'text', { aliases: ['EPF NO', 'EPF NUMBER', 'PF NO', 'PF CODE', 'ESTABLISHMENT CODE'], carryForward: true }),
+      f('epf_password', 'EPF Password', 'text', { secret: true, aliases: ['EPF PWD', 'PF PASSWORD'], carryForward: true }),
+      f('esi_no', 'ESI No.', 'text', { aliases: ['ESI NO', 'ESIC NO', 'ESI NUMBER', 'ESI CODE'], carryForward: true }),
+      f('esi_password', 'ESI Password', 'text', { secret: true, aliases: ['ESI PWD', 'ESIC PASSWORD'], carryForward: true }),
+      f('client_name', 'Name of Concerned Person', 'text', { aliases: ['CONCERNED PERSON', 'CONTACT PERSON'], carryForward: true }),
+      f('mobile_no', 'Mobile No. of Concerned Person', 'text', { aliases: ['MOBILE NO', 'MOBILE', 'CONTACT NO', 'PHONE'], carryForward: true }),
+      f('period', 'Return Period', 'text', { aliases: ['PERIOD', 'MONTH', 'RETURN PERIOD'] }),
+      select('data_received', 'Data Received', YES_NO, { aliases: ['DATA RECEIVED'] }),
+      select('epf_return_status', 'EPF Return Status', ['Pending', 'Filed'], { aliases: ['EPF STATUS', 'PF RETURN STATUS'] }),
+      select('esi_return_status', 'ESI Return Status', ['Pending', 'Filed'], { aliases: ['ESI STATUS', 'ESIC RETURN STATUS'] }),
+      select('status', 'Work Status', ['Awaiting approval', 'In progress', 'Completed', 'Cancelled'], { aliases: ['WORK STATUS', 'STATUS'] }),
     ],
   },
   {
@@ -496,10 +524,15 @@ for (const s of COMPANY_SHEETS) {
   BOOKS[s.key] = {
     key: s.key, module: 'company', fields: s.fields, recordKey: s.recordKey ?? [],
     linkedServices: s.linkedServices ?? [], reminder: s.reminder ?? null,
+    // LT #398: a row typed or uploaded without a Return Period is this period's.
+    periodDefault: s.periodDefault ?? null,
   };
   SHEETS[s.key] = {
     key: s.key, label: s.label, module: 'company', book: s.key, columns: s.fields.map((x) => ({ key: x.key })),
     serial: !!s.serial,
+    // LT #398 (9 Dec): a sheet with one row per period (TDS) gets the Return
+    // Period filter the GST sheets have — this period by default, older ones listed.
+    ...(s.periodDefault ? { frequency: s.periodDefault } : {}),
   };
 }
 

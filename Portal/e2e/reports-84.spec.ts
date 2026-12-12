@@ -35,8 +35,16 @@ test('#84 / #216: team performance returns the overview and every section (admin
 test('#84: storage report returns totals + per-client rollup (admin)', async () => {
   const api = await apiAs('admin');
   const r = await (await api.get('/api/reports/storage')).json();
-  for (const k of ['totalBytes', 'remaining', 'usedPct', 'alertLevel', 'perClient']) {
+  for (const k of ['totalBytes', 'remaining', 'usedPct', 'alertLevel', 'perClient', 'fileCount']) {
     expect(r).toHaveProperty(k);
+  }
+  // LT #382: measured from storage — files there means bytes used, never 0.
+  if (r.fileCount > 0) {
+    expect(r.totalBytes).toBeGreaterThan(0);
+    expect(r.remaining).toBe(Math.max(0, r.provisioned - r.totalBytes));
+    const perClientTotal = r.perClient.reduce((n: number, c: { bytes: number }) => n + c.bytes, 0);
+    expect(perClientTotal).toBeLessThanOrEqual(r.totalBytes);
+    expect(perClientTotal).toBeGreaterThan(0);
   }
   await api.dispose();
 });
@@ -58,7 +66,7 @@ test('#84: my-services is client-scoped and forbidden report data is not exposed
  */
 test('#268: on a phone a report shows cards, not a table that scrolls sideways', async ({ adminPage: page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/reports/all-tasks');
+  await page.goto('reports/all-tasks'); // relative: the Portal lives under /portal/
   const cards = page.getByTestId('datagrid-mobile-cards');
   await expect(cards).toBeVisible();
   // The desktop table is hidden on a phone…

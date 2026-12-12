@@ -1,3 +1,4 @@
+import { uploadViaPanel } from './helpers';
 import { test, expect } from './fixtures';
 import {
   createMatter, deleteMatter, createPendingMatter, transition,
@@ -115,7 +116,7 @@ test('client document upload notifies the reviewer; review notifies the client',
     await clientPage.goto(`tasks/${taskId}`);
     await clientPage.getByRole('button', { name: 'Documents', exact: true }).click();
     await expect(clientPage.getByText('Upload a document', { exact: true })).toBeVisible();
-    await clientPage.locator('input[type="file"]').first().setInputFiles({
+    await uploadViaPanel(clientPage, {
       name: `notif-${Date.now()}.pdf`, mimeType: 'application/pdf',
       buffer: Buffer.from('%PDF-1.4\ntrailer<</Root 1 0 R>>\n%%EOF', 'utf8'),
     });
@@ -123,7 +124,8 @@ test('client document upload notifies the reviewer; review notifies the client',
     // #113 (7cf42103): the upload is a DRAFT until Submit — and it is Submit, not
     // the upload, that notifies the reviewer. Without this no notification fires.
     await clientPage.getByRole('button', { name: /^Submit/ }).click();
-    expect(await waitForNotification('team', /document awaiting review/i)).toBeTruthy();
+    // #358: a client's submit says "Your client uploaded a document".
+    expect(await waitForNotification('team', /client uploaded (a|\d+) documents?/i, 30_000, taskId)).toBeTruthy();
 
     // Staff approves → client gets "Document approved".
     await adminPage.goto(`tasks/${taskId}`);

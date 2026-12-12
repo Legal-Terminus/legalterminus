@@ -10,6 +10,7 @@ import pinoHttp from "pino-http";
 
 import { FirestoreStore } from "./middleware/firestoreRateLimitStore.js";
 import { logger } from "./config/logger.js";
+import { trustProxy } from "./config/trustProxy.js";
 import { versionInfo } from "./config/version.js";
 
 import blogRoutes from "./routes/blog.routes.js";
@@ -19,6 +20,7 @@ import videoTestimonialRoutes from "./routes/videotestimonial.routes.js";
 import testimonialRoutes from "./routes/testimonialRoute.js";
 import authRoutes from "./routes/auth.routes.js";
 import publicAccountRoutes from "./routes/publicAccount.routes.js";
+import cspReportRoutes from "./routes/cspReport.routes.js";
 import pricingRoutes, { publicPricingRouter } from "./routes/pricing.routes.js";
 import ordersRoutes from "./routes/orders.routes.js";
 import couponsRoutes from "./routes/coupons.routes.js";
@@ -27,6 +29,7 @@ import contactRoutes from "./routes/contact.routes.js";
 import tasksRoutes from "./routes/tasks.routes.js";
 import { recurringSweepTrigger, runRecurringSweep } from "./controllers/tasks.controller.js";
 import { gstReturnSweepTrigger, runGstReturnSweep } from "./services/gstReturns.service.js";
+import { recurringReminderTrigger, runRecurringReminderSweep } from "./services/recurringReminders.service.js";
 import { timingSafeEqual } from "crypto";
 import { isTestEnvironment } from "./config/testEnvironment.js";
 import { verifyToken } from "./middleware/auth.middleware.js";
@@ -51,12 +54,21 @@ import apiTokensRoutes from "./routes/apiTokens.routes.js";
 import webhooksRoutes from "./routes/webhooks.routes.js";
 import initializeFirebase from "./config/firebase.js";
 import { buildAllowedOrigins } from "./config/corsOrigins.js";
+import { readMeter } from "./middleware/readMeter.middleware.js";
 
 // Load environment variables
 dotenv.config({ path: ".env" });
 dotenv.config({ path: ".env.qa" });
 
 const app = express();
+
+/* ================= PROXY ================= */
+// `req.ip` keys every rate limiter. Which X-Forwarded-For hops may be trusted is
+// decided per hop in config/trustProxy.js (unit-tested in trustProxy.test.js):
+// the socket peer always, any further hop only if it is a Google proxy — which
+// is what Firebase Hosting puts in front of Cloud Run. A fixed hop count cannot
+// be right for both the Hosting path (two hops) and the direct Cloud Run path.
+app.set("trust proxy", trustProxy);
 
 /* ================= FIX __dirname (ES MODULE) ================= */
 const __filename = fileURLToPath(import.meta.url);
@@ -116,9 +128,13 @@ const globalLimiter = rateLimit({
   max: isE2E ? 100_000 : 1000,
   standardHeaders: true,
   legacyHeaders: false,
+  // Firebase Hosting also sends the RFC 7239 `Forwarded` header; req.ip is
+  // derived from X-Forwarded-For on purpose (see config/trustProxy.js).
+  validate: { forwardedHeader: false },
   message: { success: false, error: "Too many requests, please try again later." },
 });
 app.use("/api", globalLimiter);
+app.use("/api", readMeter); // #431: per-request read estimate at debug level
 
 // Strict limiter for abuse-prone / unauthenticated-entry endpoints
 // (contact form, payment initiation, auth register).
@@ -132,6 +148,9 @@ const sensitiveLimiter = rateLimit({
   max: isE2E ? 100_000 : 20, // see isE2E above — real limit in production
   standardHeaders: true,
   legacyHeaders: false,
+  // Firebase Hosting also sends the RFC 7239 `Forwarded` header; req.ip is
+  // derived from X-Forwarded-For on purpose (see config/trustProxy.js).
+  validate: { forwardedHeader: false },
   store: new FirestoreStore(),
   keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip),
   message: { success: false, error: "Too many attempts, please try again later." },
@@ -165,6 +184,9 @@ app.use("/api/auth", sensitiveLimiter, authRoutes);
 // #203: forgot-password and sign-in-link requests — unauthenticated by
 // necessity, uniform 202 answers; see routes/publicAccount.routes.js.
 app.use("/api/public/account", publicAccountRoutes);
+// LT #423: browsers' Content-Security-Policy violation reports (report-only
+// mode). Public by necessity, logs only; see routes/cspReport.routes.js.
+app.use("/api/public/csp-report", cspReportRoutes);
 // E24-S01: the price catalogue. The public route is a read of prices already
 // printed on the website; changing them is admin-only.
 app.use("/api/public/pricing", publicPricingRouter);
@@ -185,6 +207,8 @@ app.use("/api", recurringSweepTrigger);
 app.use("/api", worksheetReminderTrigger);
 // #219: GST return matters + emails, the same way (own lock, own throttle).
 app.use("/api", gstReturnSweepTrigger);
+// LT #403: reminders for recurring matters whose data has not come (own lock, hourly).
+app.use("/api", recurringReminderTrigger);
 
 /** #219: constant-time comparison for the scheduler secret. */
 const secretMatches = (given, expected) => {
@@ -217,6 +241,28 @@ app.post("/api/internal/run-gst-returns", async (req, res) => {
   } catch (err) {
     logger.error({ err }, "run-gst-returns failed:");
     res.status(500).json({ success: false, error: "Sweep failed" });
+  }
+});
+
+// LT #403: send due reminders now — Cloud Scheduler or an admin, like the GST sweep.
+app.post("/api/internal/run-recurring-reminders", async (req, res) => {
+  const bySecret = secretMatches(req.headers["x-cron-secret"], process.env.CRON_SECRET);
+  if (!bySecret && !(await isSchedulerCall(req))) {
+    await new Promise((resolve) => verifyToken(req, res, resolve));
+    if (res.headersSent) return;
+    if (req.user?.role !== "admin") {
+      return res.status(403).json({ success: false, error: "Forbidden" });
+    }
+  }
+  try {
+    // TEST ENVIRONMENTS ONLY: run as if it were `asOf` (YYYY-MM-DD, India) for one client.
+    const testRun = isTestEnvironment() && req.body?.asOf && /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.asOf));
+    res.json(await runRecurringReminderSweep(testRun
+      ? { force: true, now: new Date(`${req.body.asOf}T06:30:00.000Z`), onlyClientUid: String(req.body.clientUid ?? '') || null }
+      : { force: true }));
+  } catch (err) {
+    logger.error({ err }, "run-recurring-reminders failed:");
+    res.status(500).json({ success: false, error: "Reminder run failed" });
   }
 });
 

@@ -24,6 +24,9 @@ export interface StepDescription {
   text: string;
 }
 
+/** Story 48.9: one value staff record on a task (shared/workflows/recordFields.js). */
+export interface RecordField { key: string; label: string; type: 'date' | 'text'; required?: boolean }
+
 export interface WorkflowStepDef {
   stepNumber: number;
   title: string;
@@ -46,6 +49,8 @@ export interface WorkflowStepDef {
   clientActionLabel?: string;
   /** When set, the step renders a checklist of these items (#52). */
   checklistItems?: string[];
+  /** Story 48.9 (LT #398): values staff record on the task (dates, PR numbers). */
+  recordFields?: RecordField[];
   /** When true, the step renders a per-step document upload control (#61). */
   allowDocUpload?: boolean;
   /** #81: independent internal vs client status + notes (fully separate). */

@@ -1,6 +1,7 @@
 import { getDb } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
 import { sendNotificationEmail } from '../services/emailService.js';
+import { noteReads } from '../middleware/readMeter.middleware.js';
 
 const COLLECTION = 'notifications';
 
@@ -33,44 +34,105 @@ const serialize = (doc) => {
 // How long a READ notification survives before it's pruned on next bell-open.
 const READ_NOTIFICATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-// GET /api/notifications — the current user's notifications, newest first.
+// #431: the bell shows at most this many; older ones are pruned once read.
+export const NOTIFICATION_LIST_LIMIT = 50;
+/** Firestore FAILED_PRECONDITION: the query's composite index is missing or still building. */
+export const isMissingIndex = (e) => e?.code === 9 || e?.code === 'failed-precondition';
+const PRUNE_BATCH = 200;
+
+// GET /api/notifications — the current user's newest notifications.
+// #431: this used to read EVERY notification the user had, and the bell asked for
+// it every 30 s on every page. It now reads the newest 50, and only when the
+// list is opened; the bell polls GET /unread-count instead.
 export const listNotifications = async (req, res) => {
   try {
     const uid = req.user?.uid;
     if (!uid) return res.status(401).json({ message: 'Unauthorized' });
 
+    // #431: `?since=<ISO time>` returns only newer ones (the bell's count moved).
+    const sinceRaw = req.query?.since;
+    const sinceMs = sinceRaw === undefined || sinceRaw === '' ? null : Date.parse(String(sinceRaw));
+    if (sinceMs !== null && (Number.isNaN(sinceMs) || String(sinceRaw).length > 40)) {
+      return res.status(400).json({ message: 'The "since" time is not valid.' });
+    }
+
     const db = getDb();
-    // Filter by recipient in Firestore, sort in memory to avoid a composite
-    // index (recipientUid + createdAt). Volume per user is small.
-    const snap = await db.collection(COLLECTION).where('recipientUid', '==', uid).get();
-    const items = snap.docs
+    // Composite index (recipientUid, createdAt desc): firestore.indexes.json.
+    let docs;
+    try {
+      let q = db.collection(COLLECTION).where('recipientUid', '==', uid);
+      if (sinceMs !== null) q = q.where('createdAt', '>=', new Date(sinceMs)); // inclusive; the Portal drops repeats by id
+      docs = (await q
+        .orderBy('createdAt', 'desc')
+        .limit(NOTIFICATION_LIST_LIMIT)
+        .get()).docs;
+    } catch (e) {
+      // A release deploys the API before the indexes finish building: until then,
+      // read the old way rather than break the bell.
+      if (!isMissingIndex(e)) throw e;
+      logger.warn('[notifications] index not ready; reading unbounded');
+      docs = (await db.collection(COLLECTION).where('recipientUid', '==', uid).get()).docs
+        .filter((d) => sinceMs === null || toMillis(d.data().createdAt) >= sinceMs);
+    }
+    noteReads(req, Math.max(1, docs.length));
+    const items = docs
       .map(serialize)
-      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+      .slice(0, NOTIFICATION_LIST_LIMIT);
 
     res.status(200).json(items);
+    if (sinceMs !== null) return; // prune runs on full reads only
 
     // Opportunistic cleanup (no cron): AFTER responding, fire-and-forget delete
     // this user's READ notifications older than the TTL. Read = the user already
     // saw/dismissed it; the age floor keeps anything recent. Cleanup happens
-    // exactly when the user looks, driven by their own activity.
+    // exactly when the user looks, driven by their own activity. #431: its own
+    // bounded query, so the list above no longer has to read everything.
     (async () => {
       try {
-        const cutoff = Date.now() - READ_NOTIFICATION_TTL_MS;
-        const stale = snap.docs.filter((doc) => {
-          const d = doc.data();
-          return d.read === true && toMillis(d.createdAt) > 0 && toMillis(d.createdAt) < cutoff;
-        });
-        if (stale.length === 0) return;
+        const cutoff = new Date(Date.now() - READ_NOTIFICATION_TTL_MS);
+        // Composite index (recipientUid, read, createdAt): firestore.indexes.json.
+        const stale = await db.collection(COLLECTION)
+          .where('recipientUid', '==', uid)
+          .where('read', '==', true)
+          .where('createdAt', '<', cutoff)
+          .limit(PRUNE_BATCH)
+          .get();
+        if (stale.empty) return;
         const batch = db.batch();
-        stale.forEach((doc) => batch.delete(doc.ref));
+        stale.docs.forEach((doc) => batch.delete(doc.ref));
         await batch.commit();
-        logger.info({ uid, pruned: stale.length }, '[notifications] pruned stale read notifications');
+        logger.info({ uid, pruned: stale.size }, '[notifications] pruned stale read notifications');
       } catch (e) {
         logger.warn({ err: e?.message }, '[notifications] prune-on-open failed (non-fatal)');
       }
     })();
   } catch (error) {
     logger.error({ err: error }, 'Error listing notifications:');
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};
+
+// GET /api/notifications/unread-count — { count } of the user's unread notifications.
+// #431: a count() aggregate costs 1 read per 1,000 entries, so the bell can poll it.
+export const unreadCount = async (req, res) => {
+  try {
+    const uid = req.user?.uid;
+    if (!uid) return res.status(401).json({ message: 'Unauthorized' });
+    const unread = getDb().collection(COLLECTION)
+      .where('recipientUid', '==', uid)
+      .where('read', '==', false);
+    let count;
+    try {
+      count = (await unread.count().get()).data().count;
+    } catch (e) {
+      if (!isMissingIndex(e)) throw e; // see listNotifications
+      count = (await unread.get()).size;
+    }
+    noteReads(req, 1);
+    res.status(200).json({ count });
+  } catch (error) {
+    logger.error({ err: error }, 'Error counting unread notifications:');
     res.status(500).json({ message: 'Internal server error' });
   }
 };
@@ -99,9 +161,12 @@ export const markAllRead = async (req, res) => {
   try {
     const uid = req.user?.uid;
     const db = getDb();
-    // Single-field filter (no composite index); narrow to unread in memory.
-    const snap = await db.collection(COLLECTION).where('recipientUid', '==', uid).get();
-    const unread = snap.docs.filter((doc) => doc.data().read !== true);
+    // #431: read only the unread ones (createNotification always writes read: false).
+    const snap = await db.collection(COLLECTION)
+      .where('recipientUid', '==', uid)
+      .where('read', '==', false)
+      .get();
+    const unread = snap.docs;
 
     if (unread.length > 0) {
       const batch = db.batch();

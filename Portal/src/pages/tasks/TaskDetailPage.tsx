@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import PageShell from '../../components/common/PageShell';
 import { GstMatterTags, FiledOnTag, FilingDateControl } from '../../components/tasks/GstFilingTags';
+import StepRecordedValues from '../../components/tasks/StepRecordedValues';
+import { missingRecordedValues } from '@shared/workflows/recordFields.js';
 import CollapsibleSection from '../../components/common/CollapsibleSection';
 import { useToast } from '../../components/common/toastContext';
 import DocumentsPanel from '../../components/documents/DocumentsPanel';
@@ -22,15 +24,18 @@ import RichText from '../../components/common/RichText';
 import { CommentImageTaskContext } from '../../components/common/commentImageContext';
 import { getDocuments, openDocument, type TaskDocument } from '../../api/documents';
 import { useAuthStore } from '../../store/authStore';
+import { AuditControl } from '../../components/reports/MatterReviewCells';
 import PayNowCard from '../../components/tasks/PayNowCard';
+import GstAutoCreation from '../../components/tasks/GstAutoCreation';
 import RefundHistory from '../../components/payments/RefundHistory';
 import InvoicesCard from '../../components/payments/InvoicesCard';
 import PaymentRequestsCard from '../../components/tasks/PaymentRequestsCard';
-import { getTask, advanceTask, setStepAssignees, assignMatter, getTaskEvents, approveTask, rejectTask, stopTask, restartTask, archiveTask, updatePayment, setMatterProfessional, setMatterOrganisation, setMatterCcEmails, setTaskUrgent, setStepUrgent, reopenStep, updateTask, type WorkflowEventInput, type TaskEvent } from '../../api/tasks';
+import { getTask, advanceTask, setStepAssignees, assignMatter, getTaskEvents, getTaskEventsIncremental, approveTask, rejectTask, stopTask, restartTask, archiveTask, updatePayment, setMatterProfessional, setMatterOrganisation, setMatterCcEmails, setTaskUrgent, setStepUrgent, reopenStep, updateTask, type WorkflowEventInput, type TaskEvent } from '../../api/tasks';
 import { useConfirm } from '../../components/common/confirmContext';
 import { useCommentDraft, draftSavedLabel } from '../../hooks/useCommentDraft';
 import { useRail, type RailState } from '../../hooks/useResizablePanels';
-import { getAllUsers, displayName, type PortalUser } from '../../api/users';
+import { useMatterChangeWatch, MATTER_FULL_RELOAD_MS } from '../../hooks/useMatterChangeWatch';
+import { getStaffUsers, displayName, type PortalUser } from '../../api/users';
 import { getWorkflowDefinition, phaseProgress, deriveOwnerType, type WorkflowStepDef, type WorkflowDefinition } from '../../api/workflowDefinitions';
 import type { Task, TaskStep, StepStatus, PaymentStatus } from '../../types/task';
 import { PAYMENT_MODES } from '../../lib/paymentModes';
@@ -53,10 +58,28 @@ export default function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
   const goBack = useGoBack('/tasks');
   const queryClient = useQueryClient();
+  // #431: when the history was last read in full (see the ['task-events'] query).
+  const eventsFullReadAt = useRef<{ taskId?: string; at: number } | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
-  const role = useAuthStore((s) => s.role);
+  const storeRole = useAuthStore((s) => s.role);
   const currentUserUid = useAuthStore((s) => s.user?.uid ?? null);
+  const [tab, setTab] = useState<TabKey>('steps');
+
+  const { data: task, isLoading, error } = useQuery({
+    queryKey: ['task', taskId],
+    queryFn: () => getTask(taskId!),
+    enabled: !!taskId,
+    // #431: another role's change arrives through useMatterChangeWatch (below);
+    // this slow reload is only a safety net. Focus-refetch covers tab switching.
+    staleTime: 5_000,
+    refetchInterval: MATTER_FULL_RELOAD_MS,
+  });
+  useMatterChangeWatch(taskId);
+  // LT #393: a professional who is this matter's CLIENT (a matter raised in
+  // their name, #179) acts as its client here — the server says so with
+  // `viewerRole` and grants the client's actions on this matter only.
+  const role = storeRole === 'professional' && task?.viewerRole === 'client' ? 'client' : storeRole;
   const isStaff = role === 'admin' || role === 'manager' || role === 'team_member';
   const isClient = role === 'client';
   // #168: an external professional is neither staff nor the client. Anything
@@ -64,31 +87,32 @@ export default function TaskDetailPage() {
   // `!isClient` would WRONGLY treat them as internal — so branches that mean
   // "outside party" must use this.
   const isExternalViewer = role === 'client' || role === 'professional';
-  const [tab, setTab] = useState<TabKey>('steps');
-
-  const { data: task, isLoading, error } = useQuery({
-    queryKey: ['task', taskId],
-    queryFn: () => getTask(taskId!),
-    enabled: !!taskId,
-    // Live-ish: poll so a step advanced by another role (admin↔client) shows up
-    // here without a manual refresh; focus-refetch covers tab switching.
-    staleTime: 5_000,
-    refetchInterval: 10_000,
-  });
 
   const { data: definition } = useQuery({
     queryKey: ['workflow-definition', task?.workflowDefinitionId],
     queryFn: () => getWorkflowDefinition(task!.workflowDefinitionId!),
     enabled: !!task?.workflowDefinitionId,
+    // #431: changes only when the service is edited; a matter is pinned to a version.
+    staleTime: 10 * 60_000,
   });
 
   // Activity thread (real events). Polls so it reflects actions from other roles.
   const { data: events = [] } = useQuery({
     queryKey: ['task-events', taskId],
-    queryFn: () => getTaskEvents(taskId!),
+    // #431: after the first load, read only new entries; a full read every 5 min
+    // (the safety-net interval) or on a new matter.
+    queryFn: () => {
+      const lastFull = eventsFullReadAt.current;
+      const full = !lastFull || lastFull.taskId !== taskId || Date.now() - lastFull.at >= MATTER_FULL_RELOAD_MS;
+      if (full) {
+        eventsFullReadAt.current = { taskId, at: Date.now() };
+        return getTaskEvents(taskId!);
+      }
+      return getTaskEventsIncremental(taskId!, queryClient.getQueryData<TaskEvent[]>(['task-events', taskId]));
+    },
     enabled: !!taskId,
     staleTime: 5_000,
-    refetchInterval: 10_000,
+    refetchInterval: MATTER_FULL_RELOAD_MS, // #431: changes arrive via useMatterChangeWatch
   });
 
   // Documents (per-step attachments). Server scopes to the matter + role, so the
@@ -115,10 +139,10 @@ export default function TaskDetailPage() {
   const canAssign = role === 'admin' || role === 'manager';
   const { data: assignableUsers = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     enabled: canAssign,
     select: (users: PortalUser[]) => users.filter((u) => u.role !== 'client'),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
 
   // #168: STAFF only — who can be given work. A `professional` is view-only, so
@@ -439,15 +463,24 @@ export default function TaskDetailPage() {
       // staff and client alike (completed tasks are folded away in the list below).
       titleAddon={(task.gstFilingPeriodLabel || task.gstFilings?.length)
         ? (
-          <GstMatterTags
-            taskId={task.id}
-            period={task.gstFilingPeriodLabel}
-            filings={task.gstFilings}
-            bounds={task.gstFilingDateBounds}
-            // #294: internal staff add or change a filing date; the server also checks
-            // that a team member works this matter.
-            canCorrect={role === 'admin' || role === 'manager' || role === 'team_member'}
-          />
+          <>
+            <GstMatterTags
+              taskId={task.id}
+              period={task.gstFilingPeriodLabel}
+              filings={task.gstFilings}
+              bounds={task.gstFilingDateBounds}
+              // #294: internal staff add or change a filing date; the server also checks
+              // that a team member works this matter.
+              canCorrect={role === 'admin' || role === 'manager' || role === 'team_member'}
+            />
+            {/* LT #386: stop / resume the client's future GST matters (admin, manager). */}
+            {(role === 'admin' || role === 'manager') && task.gstAutoCreation !== undefined && task.gstFrequency && (
+              <GstAutoCreation
+                taskId={task.id} value={task.gstAutoCreation} frequency={task.gstFrequency}
+                kind={!task.recurringService || task.recurringService.id === 'gst' ? 'GST return' : task.recurringService.label}
+              />
+            )}
+          </>
         ) : undefined}
       // #118: show the matter's ORGANISATION next to the client name — a client can
       // have several matters under different organisations, so the name alone is
@@ -1273,6 +1306,10 @@ function StepsTab({
   ) : null;
 
   const currentFiling = task.gstFilings?.find((f) => f.stepNumber === task.currentStepNumber);
+  // Story 48.9 (LT #398): values staff record on the current task (staff only).
+  const currentStepDoc = steps.find((s) => s.stepNumber === task.currentStepNumber);
+  const recordFields = !role.isClient ? (currentDef?.recordFields ?? []) : [];
+  const missingValues = recordFields.length ? missingRecordedValues(currentDef, currentStepDoc) : [];
   const hero = !completed && isAdvanceable && currentDef ? (
     <StepHeroPanel
       taskId={task.id} step={currentDef} role={role} pending={pending} turn={currentTurn}
@@ -1291,6 +1328,17 @@ function StepsTab({
       filingSlot={currentFiling ? (
         <FilingDateControl taskId={task.id} filing={currentFiling} bounds={task.gstFilingDateBounds} canEdit={role.isStaff} />
       ) : undefined}
+      recordSlot={recordFields.length ? (
+        <StepRecordedValues
+          // Remount on a saved change so the inputs show what the server holds.
+          key={`${task.currentStepNumber}:${JSON.stringify(currentStepDoc?.recordedValues ?? {})}`}
+          taskId={task.id} stepNumber={task.currentStepNumber} fields={recordFields}
+          values={currentStepDoc?.recordedValues ?? {}} canEdit={role.isStaff}
+        />
+      ) : undefined}
+      // #294 (firm, 28 Nov): the filing task is completed only once its date is saved (the server refuses too).
+      completeBlockedReason={currentFiling && !currentFiling.date ? `Add the ${currentFiling.form} filing date before completing this task.`
+        : missingValues.length ? `Enter ${missingValues.join(', ')} before completing this task.` : undefined}
     />
   ) : completed ? (
     <div className="card p-5 flex items-center gap-2.5 bg-emerald-50 border-emerald-100">
@@ -1699,6 +1747,7 @@ const EVENT_VERB: Record<string, string> = {
   STEP_NOTE: 'shared a note', // #105
   FILED_ON_CORRECTED: 'corrected the filing date', // #294 (older history)
   FILING_DATE_SET: 'saved the filing date', // #294
+  AUDIT_SET: 'changed the audit status', // LT #368
   CLIENT_REJECT: 'requested changes',
   GOVT_APPROVE: 'marked Govt approved',
   GOVT_REJECT: 'marked Govt rejected',
@@ -1848,10 +1897,14 @@ function initialsOf(name: string) {
 
 /** The HERO panel: action (left) + meta (right) merged into one elevated card. */
 function StepHeroPanel({
-  taskId, step, role, pending, onEvent, assignment, currentAssignee, currentAssigneeName, displayNumber, turn, stepUrgent, onAttach, statusLabel, description, approvalNote, fallbackView = false, clientOwned = false, currentAssignees = [], currentAssigneeNames = [], filingSlot,
+  taskId, step, role, pending, onEvent, assignment, currentAssignee, currentAssigneeName, displayNumber, turn, stepUrgent, onAttach, statusLabel, description, approvalNote, fallbackView = false, clientOwned = false, currentAssignees = [], currentAssigneeNames = [], filingSlot, recordSlot, completeBlockedReason,
 }: {
+  /** #294: why the step may not be completed yet (a GST filing task without its date). Disables Complete. */
+  completeBlockedReason?: string;
   /** #294: the GST filing date and its "Add Filing Date" control, on a filing task. */
   filingSlot?: React.ReactNode;
+  /** Story 48.9: the task's values to record (staff). */
+  recordSlot?: React.ReactNode;
   taskId: string;
   step: WorkflowStepDef;
   role: { isStaff: boolean; isClient: boolean; isExternalViewer?: boolean; canOverrideClient?: boolean; isAdmin?: boolean; uid?: string | null; isMatterOwner?: boolean };
@@ -2125,8 +2178,9 @@ function StepHeroPanel({
       actions = (
         <div className="space-y-2">
           {completeIsOverride && <OverrideNote assignee={assigneeLabel} />}
+          {completeBlockedReason && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2" data-testid="complete-blocked">{completeBlockedReason}</p>}
           <div className="flex flex-wrap gap-2">
-            <button disabled={pending} onClick={() => fire('COMPLETE_STEP')} className="btn-primary disabled:opacity-50">
+            <button disabled={pending || !!completeBlockedReason} onClick={() => fire('COMPLETE_STEP')} className="btn-primary disabled:opacity-50">
               {pending ? spin : (hasRework ? <ThumbsUp className="w-4 h-4" /> : <PlayCircle className="w-4 h-4" />)} {hasRework ? 'Approve' : 'Complete Step'}
             </button>
             {hasRework && (
@@ -2285,6 +2339,7 @@ function StepHeroPanel({
         <div className="p-5">
           <p className="text-base font-semibold text-ink">{step.title}</p>
           {filingSlot && <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="gst-filing-slot">{filingSlot}</div>}
+          {recordSlot}
           {/* #81/#82: audience-tagged description (Step Settings' multiple
               descriptions + notes), falling back to the legacy single field. */}
           {(description ?? step.description) && (
@@ -2668,6 +2723,7 @@ const PAYMENT: Record<PaymentStatus, { label: string; cls: string }> = {
 // so the two lists cannot drift. See `lib/paymentModes.ts`.
 
 function PaymentsTab({ task, canEdit, isClient }: { task: Task; canEdit: boolean; isClient: boolean }) {
+  const authRole = useAuthStore((st) => st.role);
   const toast = useToast();
   const queryClient = useQueryClient();
   const p = PAYMENT[task.paymentStatus] ?? PAYMENT.not_paid;
@@ -2802,6 +2858,18 @@ function PaymentsTab({ task, canEdit, isClient }: { task: Task; canEdit: boolean
         </div>
       )}
     </div>
+
+    {/* LT #368: the audit mark — admin and manager set it (once fully paid). */}
+    {!isClient && (
+      <div className="card p-5">
+        <h3 className="text-sm font-semibold text-ink mb-3">Audit</h3>
+        <AuditControl
+          taskId={task.id} status={task.auditStatus} auditedByName={task.auditedByName} auditedAt={task.auditedAt}
+          fullyPaid={task.paymentStatus === 'fully_paid' && (task.amountDue ?? 0) <= 0}
+          canMark={authRole === 'admin' || authRole === 'manager'}
+        />
+      </div>
+    )}
 
     {/* #220: the client's Pay Now button, or the staff switch for it. */}
     <PayNowCard task={task} isClient={isClient} canEdit={canEdit} />

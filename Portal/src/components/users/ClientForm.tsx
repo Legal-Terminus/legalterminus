@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import ClientRecurringServices from './ClientRecurringServices';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createUser, updateUser, getAllUsers, displayName, type PortalUser } from '../../api/users';
+import { createUser, updateUser, getStaffUsers, displayName, type PortalUser } from '../../api/users';
 import { CONTACT_DESIGNATIONS, CLIENTS_QUERY_KEY, getClientGroups } from '../../api/clients';
 import { getServiceCatalog } from '../../api/services';
 import { assignServiceToClient } from '../../api/tasks';
@@ -33,6 +34,9 @@ interface Client {
   /** #219: '' = we do not file this client's GST returns. */
   gstReturnFrequency?: '' | 'monthly' | 'quarterly';
   panNumber?: string;
+  tanNumber?: string;
+  epfNumber?: string;
+  esiNumber?: string;
   aadharNumber?: string;
   state?: string;
   emailIds: string[];
@@ -74,6 +78,9 @@ export default function ClientForm({ client, onClose, onSuccess }: ClientFormPro
     gstNumber: client?.gstNumber,
     gstReturnFrequency: client?.gstReturnFrequency ?? '',
     panNumber: client?.panNumber,
+    tanNumber: client?.tanNumber,
+    epfNumber: client?.epfNumber,
+    esiNumber: client?.esiNumber,
     aadharNumber: client?.aadhaarNumber,
     state: client?.state,
     emailIds: client?.emailIds ?? [],
@@ -90,9 +97,9 @@ export default function ClientForm({ client, onClose, onSuccess }: ClientFormPro
   // LT #205: who handles this client. Same picker staff records use (#151).
   const { data: professionals = [] } = useQuery({
     queryKey: ['portalUsers', 'staff'],
-    queryFn: getAllUsers,
+    queryFn: getStaffUsers, // #431: staff only, cached on the server
     select: (users: PortalUser[]) => users.filter((u) => u.role !== 'client'),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000, // #431: reference data
   });
 
 
@@ -541,6 +548,8 @@ export default function ClientForm({ client, onClose, onSuccess }: ClientFormPro
                   Quarterly: on 1 July, 1 October, 1 January and 1 April. Starts from the next 1st.
                 </p>
               </div>
+              {/* LT #398–#402: the client's other recurring services (existing clients only). */}
+              {client?.uid && <ClientRecurringServices client={{ uid: client.uid, recurring: client.recurring }} />}
               <div>
                 <label className="input-label">PAN Number</label>
                 <div className="relative">
@@ -551,6 +560,51 @@ export default function ClientForm({ client, onClose, onSuccess }: ClientFormPro
                     value={formData.panNumber ?? ''}
                     onChange={handleChange}
                     placeholder="AAAAA0000A"
+                    className="input-field pl-10 font-mono uppercase"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="client-tanNumber" className="input-label">TAN Number</label>
+                <div className="relative">
+                  <FileText className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <input
+                    id="client-tanNumber"
+                    type="text"
+                    name="tanNumber"
+                    value={formData.tanNumber ?? ''}
+                    onChange={handleChange}
+                    placeholder="ABCD12345E"
+                    className="input-field pl-10 font-mono uppercase"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="client-epfNumber" className="input-label">EPF Number</label>
+                <div className="relative">
+                  <FileText className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <input
+                    id="client-epfNumber"
+                    type="text"
+                    name="epfNumber"
+                    value={formData.epfNumber ?? ''}
+                    onChange={handleChange}
+                    placeholder="ORMUM0012345000"
+                    className="input-field pl-10 font-mono uppercase"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="client-esiNumber" className="input-label">ESI Number</label>
+                <div className="relative">
+                  <FileText className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <input
+                    id="client-esiNumber"
+                    type="text"
+                    name="esiNumber"
+                    value={formData.esiNumber ?? ''}
+                    onChange={handleChange}
+                    placeholder="31000123450001001"
                     className="input-field pl-10 font-mono uppercase"
                   />
                 </div>

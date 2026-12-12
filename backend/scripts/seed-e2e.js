@@ -23,7 +23,7 @@ import crypto from 'crypto';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { admin, getDb } from '../src/config/firebase.js';
+import { getAuth, getDb } from '../src/config/firebase.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TAG = 'e2e'; // marks fixtures we create so we can clean them up safely
@@ -76,7 +76,7 @@ const USERS = {
 };
 
 async function ensureAuthUser({ email, password, name, role }) {
-  const auth = admin.auth();
+  const auth = getAuth();
   let rec;
   try {
     rec = await auth.getUserByEmail(email);
@@ -132,7 +132,7 @@ async function cleanupPriorFixtures() {
   const temps = await db.collection('users').get().catch(() => ({ docs: [] }));
   for (const u of temps.docs) {
     if (/^e2e-temp-/.test(String(u.data().email ?? ''))) {
-      try { await admin.auth().deleteUser(u.id); } catch { /* may not exist */ }
+      try { await getAuth().deleteUser(u.id); } catch { /* may not exist */ }
       await u.ref.delete();
     }
   }

@@ -33,9 +33,11 @@ test('stored as typed under `secrets`, and read back unchanged', () => {
 });
 
 test('a typed or uploaded password is kept exactly as typed; an empty box changes nothing', () => {
-  assert.deepEqual(splitSecretValues('gst_return', { client_name: 'A', gst_password: PW }), { values: { client_name: 'A' }, secrets: { gst_password: PW } });
+  assert.deepEqual(splitSecretValues('gst_return', { client_name: 'A', gst_password: PW }), { values: { client_name: 'A' }, secrets: { gst_password: PW }, cleared: [] });
   assert.deepEqual(splitSecretValues('gst_return', { gst_password: '' }).secrets, {});
   assert.deepEqual(splitSecretValues('gst_return', { gst_password: null }).secrets, {});
+  // LT #387: sent blank, it is marked for removal — which only an edit acts on.
+  assert.deepEqual(splitSecretValues('gst_return', { gst_password: '' }).cleared, ['gst_password']);
   assert.equal(normalizeValue({ type: 'text', secret: true }, PW).value, PW); // upload path: no tag stripping
   assert.throws(() => cleanSecretInput('x'.repeat(201)), /too long/);
   // CodeQL #73: a column named after a prototype key is dropped, never copied.

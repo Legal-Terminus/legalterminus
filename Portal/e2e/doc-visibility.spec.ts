@@ -20,7 +20,7 @@ import type { APIRequestContext } from '@playwright/test';
 // Upload + confirm a document (leaves it a DRAFT). Returns docId.
 async function uploadDraft(api: APIRequestContext, taskId: string, fileName: string) {
   const su = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, {
-    data: { fileName, contentType: 'application/pdf', docType: 'PAN', stepNumber: 4 },
+    data: { remarks: 'E2E', fileName, contentType: 'application/pdf', docType: 'PAN', stepNumber: 4 },
   });
   expect(su.ok()).toBeTruthy();
   const { docId, signedUrl } = await su.json();

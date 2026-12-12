@@ -17,7 +17,7 @@ export default function MyWorkWidget() {
     queryKey: ['my-steps'],
     queryFn: getMySteps,
     staleTime: 5_000,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000, // #431: was 30 s
   });
 
   const approvals = data?.approvals ?? [];

@@ -24,7 +24,7 @@
  * email-action handler, so pointing the Firebase console's "action URL" at the
  * same page makes any Firebase-sent email land there too.
  */
-import { admin } from '../config/firebase.js';
+import { getAuth } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
 import { publicSiteUrl } from './emailService.js';
 
@@ -52,7 +52,7 @@ export const toPortalLink = (firebaseLink, { mode, intent } = {}) => {
 };
 
 /** A link that lets `email` choose a password, landing in the portal. */
-export const passwordLinkFor = async (email, { intent = 'setup', auth = admin.auth() } = {}) => {
+export const passwordLinkFor = async (email, { intent = 'setup', auth = getAuth() } = {}) => {
   // No continue URL: our page signs the person straight in and never reads
   // one, and passing it would make every invite fail wherever the portal's
   // domain is missing from Firebase's authorised domains (as localhost was on
@@ -66,7 +66,7 @@ export const passwordLinkFor = async (email, { intent = 'setup', auth = admin.au
  * when the project has not enabled email-link sign-in — callers decide whether
  * to fall back to a password link.
  */
-export const signInLinkFor = async (email, { auth = admin.auth() } = {}) => {
+export const signInLinkFor = async (email, { auth = getAuth() } = {}) => {
   const raw = await auth.generateSignInWithEmailLink(email, {
     url: `${portalBase()}/account/action`,
     handleCodeInApp: true,

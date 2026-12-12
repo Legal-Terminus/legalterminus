@@ -35,6 +35,8 @@ export interface TaskStep {
   filedOn?: string;
   /** #294: set on the two filing tasks of a GST return matter. */
   gstFilingForm?: 'GSTR-1' | 'GSTR-3B';
+  /** Story 48.9 (LT #398): values staff recorded on the task (staff only). */
+  recordedValues?: Record<string, string>;
 }
 
 /** #294: a GST filing task the matter has reached (or that has a date). `date`
@@ -50,6 +52,10 @@ export interface Task {
   id: string;
   workflowType: string;
   serviceName?: string;
+  /** LT #393: 'client' when the viewer is a professional who is this matter's client. */
+  viewerRole?: 'client';
+  /** The service (catalog key) the matter was created for. */
+  serviceKey?: string;
   clientUid: string;
   clientName?: string;
   /** #201: staff list only — the client's profile phone and email, looked up
@@ -105,10 +111,23 @@ export interface Task {
   /** #292: a GST return matter's filing period ("September 2026", "Q2 2026-27"),
    *  server-derived by the GST Return Filing sheet's rules; absent on other matters. */
   gstFilingPeriodLabel?: string | null;
+  /** LT #368: the admin's audit mark (staff only; absent = un-audited). */
+  auditStatus?: 'audited' | 'unaudited';
+  auditedAt?: string | null;
+  auditedByName?: string | null;
+  /** LT #369: the admin's remarks on the matter (staff only). */
+  adminRemarks?: string | null;
   /** #219: matter detail only — monthly or quarterly, as the matter was created. */
   gstFrequency?: 'monthly' | 'quarterly';
   /** #219: matter detail only — the subject every email about this GST return matter carries. */
   gstEmailSubject?: string | null;
+  /** LT #386 (staff): the client's GST schedule — future GST return matters are created
+   *  automatically ('monthly' / 'quarterly'), or stopped (null). Absent on other matters. */
+  gstAutoCreation?: 'monthly' | 'quarterly' | null;
+  /** LT #398–#402 (staff): the recurring service this matter is of ('gst' for GST returns). */
+  recurringService?: { id: string; label: string; fixedFrequency: 'monthly' | 'quarterly' | null } | null;
+  /** LT #383: set when the GST schedule opened the matter already approved. */
+  autoApprovedAt?: string | null;
   /** #294: matter detail only — the GSTR-1 / GSTR-3B filing tasks reached so far,
    *  each with its saved filing date or null. */
   gstFilings?: GstFiling[];

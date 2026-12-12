@@ -180,7 +180,7 @@ const BlogDetailsOurLatestNews = () => {
                 ref={idx === 0 ? cardRef : null} // keep a ref to the first card to compute width
               >
                 <figure className="blogdetailsourlatestnews-media" aria-hidden>
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={p.img}
                     alt={p.title}
                     className="blogdetailsourlatestnews-image"

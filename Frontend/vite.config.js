@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import blogPosts from './scripts/vite-blog-posts.mjs'
 
 export default defineConfig({
-  plugins: [react()],
+  // #435: each blog post is its own chunk (see scripts/vite-blog-posts.mjs).
+  plugins: [react(), blogPosts({ root: import.meta.dirname })],
   server: {
     port: 5174,
     proxy: {

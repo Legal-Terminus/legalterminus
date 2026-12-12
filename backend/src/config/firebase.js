@@ -1,5 +1,9 @@
-import admin from "firebase-admin";
+// firebase-admin 14 removed the legacy `admin.*` namespace (#422): every API
+// comes from its modular entry point.
+import { initializeApp, getApps, getApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
+import { getStorage } from "firebase-admin/storage";
 import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -16,7 +20,7 @@ dotenv.config({ path: path.join(__dirname, "../../.env") });
  * Uses FIREBASE_* environment variables from .env.qa
  */
 const initializeFirebase = () => {
-  if (admin.apps.length === 0) {
+  if (getApps().length === 0) {
     const serviceAccount = {
       type: "service_account",
       project_id: process.env.FIREBASE_PROJECT_ID,
@@ -33,8 +37,8 @@ const initializeFirebase = () => {
       client_x509_cert_url: process.env.FIREBASE_CLIENT_CERT_URL,
     };
 
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
+    initializeApp({
+      credential: cert(serviceAccount),
       projectId: process.env.FIREBASE_PROJECT_ID,
       // Storage bucket for document uploads (E-05). Prefer the explicit env value;
       // this project uses the newer *.firebasestorage.app naming, so fall back to
@@ -49,17 +53,17 @@ const initializeFirebase = () => {
 };
 
 /**
- * Get Firestore database instance (memoized — admin.firestore() is created once).
+ * Get Firestore database instance (memoized — created once).
  */
 let _firestore;
 export const getDb = () => {
   if (!_firestore) {
     initializeFirebase();
     // E24-S00: a deployment may use a NAMED database (the QA environment lives in
-    // the production project with its own database). `admin.firestore()` always
-    // returns the default one, so a named database must go through getFirestore.
+    // the production project with its own database). getFirestore(app) without an
+    // id returns the default one, so a named database must pass its id.
     const databaseId = (process.env.FIRESTORE_DATABASE_ID || "").trim();
-    _firestore = databaseId ? getFirestore(admin.app(), databaseId) : admin.firestore();
+    _firestore = databaseId ? getFirestore(getApp(), databaseId) : getFirestore(getApp());
     if (databaseId) logger.info({ databaseId }, "Using a named Firestore database");
   }
   return _firestore;
@@ -89,7 +93,7 @@ export const db = new Proxy(
  */
 export const getAuth = () => {
   initializeFirebase();
-  return admin.auth();
+  return getAdminAuth(getApp());
 };
 
 /**
@@ -99,10 +103,9 @@ let _bucket;
 export const getBucket = () => {
   if (!_bucket) {
     initializeFirebase();
-    _bucket = admin.storage().bucket();
+    _bucket = getStorage(getApp()).bucket();
   }
   return _bucket;
 };
 
-export { admin };
 export default initializeFirebase;

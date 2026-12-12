@@ -1,6 +1,6 @@
 import React from "react";
 import "./CIRtypes.css";
-import typesIllustration from "../../assets/pvtltd-types.png"
+import typesIllustration from "../../assets/pvtltd-types.webp"
 
 
 const PvtTypes = () => {
@@ -9,7 +9,7 @@ const PvtTypes = () => {
       <div className="cir-types-container">
         {/* Left graphic */}
         <div className="cir-types-illustration-wrap">
-          <img
+          <img loading="lazy" decoding="async"
             src={typesIllustration}
             alt="Types of Private Limited Company"
             className="cir-types-illustration"

@@ -12,13 +12,13 @@ const ContactUsShowcase = () => {
       <div className="contactusshowcase-top">
         <div className="contactusshowcase-col images-left">
           <div className="contactusshowcase-img-wrap big">
-            <img src={Showcase1} alt="Showcase left" />
+            <img loading="lazy" decoding="async" src={Showcase1} alt="Showcase left" />
           </div>
         </div>
 
         <div className="contactusshowcase-col images-center">
           <div className="contactusshowcase-img-wrap small">
-            <img src={Showcase2} alt="Showcase center" />
+            <img loading="lazy" decoding="async" src={Showcase2} alt="Showcase center" />
           </div>
 
           <div className="contactusshowcase-statcard">

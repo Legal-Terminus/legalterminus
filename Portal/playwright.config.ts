@@ -69,7 +69,10 @@ export default defineConfig({
   // startup/crashes can take down the whole process tree mid-run. We point
   // Playwright at the Portal URL for readiness and the backend `auth.setup.ts`
   // gate confirms the API is up before logins.
-  webServer: {
+  // E2E_EXTERNAL_SERVER=1: the stack is already running on other ports (another
+  // app holds 5001/5173). Skip this, because dev:e2e KILLS whatever is on 5001,
+  // 5173 and 5174. Point the suite at it with E2E_BASE_URL and E2E_API_BASE.
+  webServer: process.env.E2E_EXTERNAL_SERVER ? undefined : {
     command: 'npm run dev:e2e',
     cwd: path.join(__dirname, '..'),
     url: BASE_URL,

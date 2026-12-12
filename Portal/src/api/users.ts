@@ -39,7 +39,12 @@ export interface PortalUser {
   /** #219: how often we file this client's GST returns; '' or absent = not filed by us. */
   gstReturnFrequency?: '' | 'monthly' | 'quarterly' | null;
   gstReturnFrequencySetAt?: string | null;
+  /** LT #398–#403: the client's schedule per recurring service (other than GST). */
+  recurring?: Record<string, { frequency: 'monthly' | 'quarterly' | null; setAt: string | null; active?: boolean }>;
   panNumber?: string;
+  tanNumber?: string;
+  epfNumber?: string;
+  esiNumber?: string;
   aadhaarNumber?: string;
   state?: string;
   emailIds?: string[];
@@ -103,6 +108,21 @@ export const getAllUsers = async (): Promise<PortalUser[]> => {
   }
   return all;
 };
+
+/**
+ * #431: every non-client user (staff and professionals), in the fields a picker
+ * needs. Served from a 60 s backend cache: use this, not getAllUsers(), wherever
+ * only staff are wanted. Admin and manager only, like the full list.
+ */
+export const getStaffUsers = async (): Promise<PortalUser[]> =>
+  (await apiFetch<{ data: PortalUser[] }>(`${BASE}/staff`)).data;
+
+/**
+ * #431: everyone, in the fields the Create Matter picker reads (names, role,
+ * organisation, GST and recurring settings). Served from a 60 s backend cache.
+ */
+export const getPickableUsers = async (): Promise<PortalUser[]> =>
+  (await apiFetch<{ data: PortalUser[] }>(`${BASE}/picker`)).data;
 
 export const getUser = (uid: string) => apiFetch<PortalUser>(`${BASE}/${uid}`);
 
@@ -172,3 +192,9 @@ export interface SignInLinkResult {
 
 export const sendSignInLink = (uid: string) =>
   apiFetch<SignInLinkResult>(`${BASE}/${uid}/sign-in-link`, { method: 'POST' });
+
+/** LT #398–#403: switch a client's matters of one recurring service on or off (GST included). */
+export const setClientRecurring = (uid: string, serviceKey: string, frequency: 'monthly' | 'quarterly' | null) =>
+  apiFetch<{ schedule: { frequency: string; setAt: string | null } | null; changed: boolean }>(
+    `${BASE}/${uid}/recurring`, { method: 'PUT', body: JSON.stringify({ serviceKey, frequency }) },
+  );

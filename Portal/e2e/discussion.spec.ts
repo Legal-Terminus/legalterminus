@@ -181,6 +181,22 @@ test('#200: typing "@" suggests colleagues; picking one inserts their address an
   } finally { await deleteMatter(taskId); }
 });
 
+test('#200 (firm, Dec): the chat shows staff a red reminder of how to mention; the client does not see it', async ({ adminPage, clientPage }) => {
+  const taskId = await createMatter();
+  try {
+    await adminPage.goto(`tasks/${taskId}`);
+    await adminPage.getByRole('button', { name: 'Chat', exact: true }).click();
+    const hint = adminPage.getByTestId('mention-hint');
+    await expect(hint).toHaveText('To mention someone in the chat, use @ followed by their name.');
+    await expect(hint).toHaveClass(/text-red-600/);
+
+    await clientPage.goto(`tasks/${taskId}`);
+    await clientPage.getByRole('button', { name: 'Chat', exact: true }).click();
+    await expect(clientPage.getByLabel('Message', { exact: true })).toBeVisible();
+    await expect(clientPage.getByTestId('mention-hint')).toHaveCount(0);
+  } finally { await deleteMatter(taskId); }
+});
+
 test('#200: typing "@" alone lists the WHOLE team, not the first six', async ({ adminPage }) => {
   const taskId = await createMatter();
   try {

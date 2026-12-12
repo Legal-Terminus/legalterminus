@@ -28,6 +28,8 @@ function thisMonth() {
   return new Date().toISOString().slice(0, 7);
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 export default function StatutoryCalendarPage() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -55,9 +57,18 @@ export default function StatutoryCalendarPage() {
   });
 
   const rowValue = (r: CalendarRow) => {
-    if (r.kind === 'day_of_month') return `Day ${r.day} of the following month`;
+    if (r.kind === 'day_of_month') {
+      // LT #399: e.g. TDS payment — March periods are due 30 April.
+      const extra = Object.entries(r.dayFor ?? {}).map(([m, d]) => `${MONTHS[Number(m) - 1]} periods: day ${d}`);
+      return [`Day ${r.day} of the following month`, ...extra].join('; ');
+    }
     if (r.kind === 'fixed_date') return r.date ?? '—';
     if (r.kind === 'anchor_offset') return `${r.offsetDays} days after the matter’s key date`;
+    if (r.kind === 'month_end_after') {
+      const months = (n: number | null | undefined) => (n === 1 ? 'the following month' : `${n} months later`);
+      const extra = Object.entries(r.monthsAfterFor ?? {}).map(([m, n]) => `${MONTHS[Number(m) - 1]} periods: last day ${n} months later`);
+      return [`Last day of ${months(r.monthsAfter)}`, ...extra].join('; ');
+    }
     return '—';
   };
 

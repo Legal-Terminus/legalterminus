@@ -15,7 +15,7 @@ import { apiAs, createMatter, deleteMatter } from './api';
 // Upload → confirm → submit a document via the API; returns its docId.
 async function uploadAndSubmit(api: import('@playwright/test').APIRequestContext, taskId: string, fileName: string) {
   const su = await api.post(`/api/tasks/${taskId}/documents/signed-upload-url`, {
-    data: { fileName, contentType: 'application/pdf', docType: 'PAN', stepNumber: 4 },
+    data: { remarks: 'E2E', fileName, contentType: 'application/pdf', docType: 'PAN', stepNumber: 4 },
   });
   const { docId, signedUrl } = await su.json();
   // PUT the bytes straight to the signed URL (same as the browser does).

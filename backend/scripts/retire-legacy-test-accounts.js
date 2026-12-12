@@ -20,16 +20,17 @@
  */
 import crypto from 'crypto';
 import { getFirestore } from 'firebase-admin/firestore';
-import initializeFirebase, { admin } from '../src/config/firebase.js';
+import { getApp } from 'firebase-admin/app';
+import initializeFirebase, { getAuth } from '../src/config/firebase.js';
 
 const EMAILS = ['admin', 'manager', 'team', 'client', 'pro'].map((r) => `e2e-${r}@legalterminus.test`);
 const QA_DATABASE = 'qa-data';
 const apply = process.argv.includes('--apply');
 
 initializeFirebase();
-const auth = admin.auth();
-const live = getFirestore(admin.app());
-const qa = getFirestore(admin.app(), QA_DATABASE);
+const auth = getAuth();
+const live = getFirestore(getApp());
+const qa = getFirestore(getApp(), QA_DATABASE);
 
 const count = async (q) => (await q.count().get()).data().count;
 

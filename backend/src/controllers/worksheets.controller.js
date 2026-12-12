@@ -4,12 +4,14 @@ import { getDb, getBucket } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
 import { BOOKS, SHEETS, MODULES } from '../config/worksheetDefinitions.js';
 import {
-  resolveSheet, bookFields, computeValues, cleanRecordValues, sheetRecordKey, applyColumnEdit, applyOptionsEdit,
+  resolveSheet, bookFields, computeValues, cleanRecordValues, sheetRecordKey, withDefaultPeriod, applyColumnEdit, applyOptionsEdit,
   planImport, encodeCursor, decodeCursor, withStaffChoices,
 } from '../services/worksheetEngine.service.js';
 import { loadWorksheetStaff } from '../services/worksheetStaff.service.js';
 import { runWorksheetReminderSweep } from '../services/worksheetReminders.service.js';
-import { syncSheetFromMatters } from '../services/gstReturnSheetSync.service.js';
+import { syncSheetFromMatters, waitForSheetSync, carryForwardEdit } from '../services/gstReturnSheetSync.service.js';
+import { syncBookFromMatters, syncsFromMatters, carryForwardSheetEdit } from '../services/matterSheetSync.service.js';
+import { CARRY_FIELDS, CARRY_SECRET } from '../services/gstReturnSheet.service.js';
 import { invalidateGstReturnServiceKeys } from '../services/gstMatterTags.service.js';
 import { matterOwnedDateFields, matterIdentityOf, checkMatterLink } from '../services/gstReturnSheet.service.js';
 import {
@@ -214,8 +216,24 @@ export async function listRecords(req, res) {
     // #279: rows that come from matters are brought up to date when the sheet
     // is opened (its first page). A failed sync never hides the sheet.
     if (!cursor && BOOKS[sheet.book]?.sync) {
-      await syncSheetFromMatters({ bookKey: sheet.book, config: ctx.config })
-        .catch((err) => logger.warn({ err, sheet: sheet.key }, '#279 sheet sync failed; showing stored rows'));
+      const run = await syncSheetFromMatters({ bookKey: sheet.book, config: ctx.config })
+        .catch((err) => { logger.warn({ err, sheet: sheet.key }, '#279 sheet sync failed; showing stored rows'); return null; });
+      // #219: another request is syncing right now — wait for it, so this one
+      // reads the rows it writes rather than the rows from before it.
+      if (run?.skipped === 'locked') {
+        const done = await waitForSheetSync(sheet.book).catch(() => false);
+        if (!done) logger.warn({ sheet: sheet.key }, '#279 sheet sync still running; showing stored rows');
+      }
+    }
+    // LT #394: every other register linked to services fills from its matters
+    // and clients the same way (matterSheetSync.service.js).
+    if (!cursor && !BOOKS[sheet.book]?.sync && syncsFromMatters(sheet.book, ctx.config)) {
+      const run = await syncBookFromMatters({ bookKey: sheet.book, config: ctx.config })
+        .catch((err) => { logger.warn({ err, sheet: sheet.key }, 'LT #394 register sync failed; showing stored rows'); return null; });
+      if (run?.skipped === 'locked') {
+        const done = await waitForSheetSync(sheet.book).catch(() => false);
+        if (!done) logger.warn({ sheet: sheet.key }, 'LT #394 register sync still running; showing stored rows');
+      }
     }
     let q = db.collection(RECORDS).where('sheets', 'array-contains', sheet.key)
       .orderBy('createdAt').orderBy(FieldPath.documentId()).limit(limit);
@@ -242,8 +260,9 @@ export async function createRecord(req, res) {
     const { db, sheet, fields } = ctx;
     // #279: secret cells are taken out first and kept, as typed, under `secrets`.
     const split = splitSecretValues(sheet.book, req.body.values);
-    const values = dropNulls(cleanRecordValues(fields, split.values, { staff: await staffFor(db, fields) }));
-    if (Object.keys(values).length === 0 && Object.keys(split.secrets).length === 0) return res.status(400).json({ message: 'Fill in at least one column.' });
+    const typed = dropNulls(cleanRecordValues(fields, split.values, { staff: await staffFor(db, fields) }));
+    if (Object.keys(typed).length === 0 && Object.keys(split.secrets).length === 0) return res.status(400).json({ message: 'Fill in at least one column.' });
+    const values = withDefaultPeriod(sheet, typed); // LT #398
     await checkMatters(db, sheet, fields, values);
     await guardMatterLink(db, sheet, values.matter, values);
     const sealed = secretWrites(sheet.book, { values, incoming: split.secrets });
@@ -311,7 +330,7 @@ export async function updateRecord(req, res) {
       }
       // Merged inside the transaction so two people editing different cells
       // of the same row never overwrite each other.
-      const values = dropNulls({ ...(rec.data.values ?? {}), ...patch });
+      const values = withDefaultPeriod(sheet, dropNulls({ ...(rec.data.values ?? {}), ...patch })); // LT #398
       const recordKey = sheetRecordKey(sheet, values);
       if (recordKey && recordKey !== rec.data.recordKey) {
         const dup = await tx.get(db.collection(RECORDS).where('book', '==', sheet.book).where('recordKey', '==', recordKey).limit(2));
@@ -320,15 +339,29 @@ export async function updateRecord(req, res) {
         }
       }
       const sealed = secretWrites(sheet.book, { values, existingSecrets: rec.data.secrets, incoming: split.secrets });
+      // LT #387: a password box emptied and saved removes the saved password.
+      for (const f of split.cleared) delete sealed.secrets[f];
       tx.update(rec.ref, {
         values: sealed.values, recordKey, reminderDue: reminderDueFor(sheet.book, fields, values),
         ...Object.fromEntries(Object.entries(sealed.secrets).map(([f, v]) => [`secrets.${f}`, v])),
+        ...Object.fromEntries(split.cleared.map((f) => [`secrets.${f}`, FieldValue.delete()])),
         ...(sheets ? { sheets } : {}),
         ...matterLink(sheet, patch),
         updatedAt: now, updatedBy: req.user.uid,
       });
       return rec.ref;
     });
+    // LT #387: the client's GST User ID, password and constitution, changed
+    // here, are carried to the client's rows for later periods.
+    if (BOOKS[sheet.book]?.sync) {
+      const values = Object.fromEntries(CARRY_FIELDS.filter((f) => f in patch).map((f) => [f, patch[f] ?? null]));
+      const secret = CARRY_SECRET in split.secrets ? split.secrets[CARRY_SECRET]
+        : split.cleared.includes(CARRY_SECRET) ? '' : undefined;
+      await carryForwardEdit(db, sheet.book, ref.id, { values, secret });
+    }
+    // LT #398 (9 Dec): the same for a per-period company sheet (TDS): the client's
+    // user id, passwords … changed on one quarter's row reach its later quarters.
+    if (BOOKS[sheet.book]?.periodDefault) await carryForwardSheetEdit(db, sheet.book, fields, ref.id, patch, { secrets: split.secrets, cleared: split.cleared });
     const saved = await ref.get();
     const data = serialize(saved, fields);
     res.json({ ...data, matters: await matterLabels(db, fields, [data]) });
@@ -502,7 +535,9 @@ export async function revealSecret(req, res) {
       await rec.ref.update({ [`secrets.${field}`]: sealSecret(value), [`values.${field}`]: FieldValue.delete() });
     }
     res.set('Cache-Control', 'no-store');
-    res.json({ value, userId: rec.data.values?.gst_user_id ?? null, loginUrl: GST_PORTAL_LOGIN_URL });
+    // The GST password opens the GST portal's login; another sheet's (TDS, LT #398) is only copied.
+    const gst = sheet.book === 'gst_return';
+    res.json({ value, userId: gst ? rec.data.values?.gst_user_id ?? null : null, loginUrl: gst ? GST_PORTAL_LOGIN_URL : null });
   } catch (err) { sendKnown(res, err, 'revealSecret failed'); }
 }
 

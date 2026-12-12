@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
-import { openDocumentsTab, pdfFile } from './helpers';
-import { createMatter, assignMatter, deleteMatter } from './api';
+import { openDocumentsTab, pdfFile, uploadViaPanel } from './helpers';
+import { apiAs, createMatter, assignMatter, deleteMatter } from './api';
 
 /**
  * E-05 Document Cycle — on a FRESH matter created for this run (deleted after).
@@ -24,7 +24,7 @@ test.describe.serial('E-05 document cycle', () => {
   test('#113: a client upload lands as a DRAFT, then Submit sends it for review', async ({ clientPage }) => {
     await openDocumentsTab(clientPage, taskId);
     const file = pdfFile('upload');
-    await clientPage.locator('input[type="file"]').first().setInputFiles(file);
+    await uploadViaPanel(clientPage, file);
 
     // Draft first — NOT yet pending review.
     await expect(clientPage.getByText(file.name)).toBeVisible();
@@ -52,7 +52,7 @@ test.describe.serial('E-05 document cycle', () => {
     await openDocumentsTab(clientPage, taskId);
     await expect(clientPage.getByText(/please re-upload a clearer copy/i)).toBeVisible();
     const file = pdfFile('reupload');
-    await clientPage.locator('input[type="file"]').first().setInputFiles(file);
+    await uploadViaPanel(clientPage, file);
     await expect(clientPage.getByText(file.name)).toBeVisible();
     await clientPage.getByRole('button', { name: /^Submit/ }).click();
     await expect(clientPage.getByText('Pending review').first()).toBeVisible();
@@ -81,9 +81,9 @@ test('#112: multiple submitted documents ALL stay pending review (none auto-arch
     // Upload two documents, then submit them together.
     const a = pdfFile('first');
     const b = pdfFile('second');
-    await clientPage.locator('input[type="file"]').first().setInputFiles(a);
+    await uploadViaPanel(clientPage, a);
     await expect(clientPage.getByText(a.name)).toBeVisible();
-    await clientPage.locator('input[type="file"]').first().setInputFiles(b);
+    await uploadViaPanel(clientPage, b);
     await expect(clientPage.getByText(b.name)).toBeVisible();
     await clientPage.getByRole('button', { name: /^Submit/ }).click();
 
@@ -100,7 +100,7 @@ test('#113: a draft can be deleted before submission', async ({ clientPage }) =>
   try {
     await openDocumentsTab(clientPage, t);
     const file = pdfFile('mistake');
-    await clientPage.locator('input[type="file"]').first().setInputFiles(file);
+    await uploadViaPanel(clientPage, file);
     await expect(clientPage.getByText(file.name)).toBeVisible();
 
     // Delete it (confirm dialog) — it disappears.
@@ -109,5 +109,40 @@ test('#113: a draft can be deleted before submission', async ({ clientPage }) =>
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Delete' }).click();
     await expect(clientPage.getByText(file.name)).toHaveCount(0);
+  } finally { await deleteMatter(t); }
+});
+
+test('LT #384: no Document type; Remarks below the chosen files are required; they show highlighted to both sides', async ({ clientPage, adminPage }) => {
+  const t = await createMatter();
+  try {
+    await openDocumentsTab(clientPage, t);
+    await expect(clientPage.getByPlaceholder('Document type')).toHaveCount(0);
+    // Files first: the Remarks box appears below them.
+    const file = pdfFile('with-remarks');
+    await clientPage.locator('input[type="file"]').first().setInputFiles(file);
+    await expect(clientPage.getByRole('list', { name: 'Files to upload' })).toContainText(file.name);
+    const box = clientPage.getByRole('textbox', { name: /^Remarks/ });
+    await expect(box).toBeVisible();
+    // Without remarks nothing is uploaded.
+    await clientPage.getByRole('button', { name: 'Upload file' }).click();
+    await expect(clientPage.getByText('Please add remarks for this document.')).toBeVisible();
+    await expect(clientPage.getByTestId('doc-remarks')).toHaveCount(0);
+    await box.fill('Bank statement for October only');
+    await clientPage.getByRole('button', { name: 'Upload file' }).click();
+    const shown = clientPage.getByTestId('doc-remarks').filter({ hasText: 'Bank statement for October only' });
+    await expect(shown).toBeVisible({ timeout: 20_000 });
+    await expect(shown).toHaveClass(/font-semibold/);
+
+    // The server refuses an upload without remarks too.
+    const api = await apiAs('client');
+    const res = await api.post(`/api/tasks/${t}/documents/signed-upload-url`, { data: { fileName: 'x.pdf', contentType: 'application/pdf' } });
+    expect(res.status()).toBe(400);
+    await api.dispose();
+
+    // Staff see it, and their own uploads need remarks too.
+    await openDocumentsTab(adminPage, t);
+    await expect(adminPage.getByTestId('doc-remarks').filter({ hasText: 'Bank statement for October only' })).toBeVisible({ timeout: 20_000 });
+    await uploadViaPanel(adminPage, pdfFile('staff-note'), 'Working copy, checked against GSTR-2B');
+    await expect(adminPage.getByTestId('doc-remarks').filter({ hasText: 'Working copy, checked against GSTR-2B' })).toBeVisible({ timeout: 20_000 });
   } finally { await deleteMatter(t); }
 });
