@@ -422,7 +422,7 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(
  * Returns the next config document (pure; the caller saves it).
  */
 /** The two ways a column can be filled from a matter's task (LT #398). */
-export const FILLED_FROM_KINDS = ['step_done', 'step_filing_date'];
+export const FILLED_FROM_KINDS = ['step_done', 'step_filing_date', 'step_value'];
 
 /** Keep only valid "Filled from" settings: a known, typable column; a known kind; a whole step number. */
 function cleanFilledFrom(input, byKey) {
@@ -433,6 +433,12 @@ function cleanFilledFrom(input, byKey) {
     if (!fd || fd.secret || ['image', 'computed', 'staff'].includes(fd.type) || ['period', 'matter'].includes(key)) continue;
     if (!rule || !FILLED_FROM_KINDS.includes(rule.kind) || !Number.isInteger(rule.step) || rule.step < 1 || rule.step > 500) continue;
     if (rule.kind === 'step_filing_date' && fd.type !== 'date') throw httpError(400, `"${fd.label}" is not a date column, so it cannot take a filing date.`);
+    // Story 48.9: a recorded value names the task's field.
+    if (rule.kind === 'step_value') {
+      if (!/^[a-z][a-z0-9_]{0,39}$/.test(String(rule.field ?? ''))) continue;
+      out.set(key, { kind: rule.kind, step: rule.step, field: rule.field });
+      continue;
+    }
     out.set(key, { kind: rule.kind, step: rule.step });
   }
   return Object.fromEntries(out);

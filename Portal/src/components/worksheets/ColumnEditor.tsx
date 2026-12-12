@@ -1,3 +1,4 @@
+import { isSyntheticFinalStep } from '@shared/workflows/definitionSchema.js';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
@@ -50,14 +51,15 @@ export default function ColumnEditor({ sheet, bookColumns, onSaved, onCancel }: 
   const { data: defs } = useQuery({ queryKey: ['workflow-definitions'], queryFn: getWorkflowDefinitions, staleTime: 5 * 60_000 });
   const defId = useMemo(() => defs?.find((d) => d.serviceKeys.some((k) => linked.includes(k)))?.id, [defs, linked]);
   const { data: def } = useQuery({ queryKey: ['workflow-definition', defId], queryFn: () => getWorkflowDefinition(defId!), enabled: !!defId, staleTime: 5 * 60_000 });
-  const tasks = (def?.steps ?? []).filter((st) => st.type !== 'final');
+  // An authored last task ("Filing of TDS Return") counts; only the generated end marker does not (LT #400).
+  const tasks = (def?.steps ?? []).filter((st) => !isSyntheticFinalStep(st));
   const fillable = sheet.columns.filter((c) => !['staff', 'image', 'computed', 'matter'].includes(c.type) && !['period', 'matter'].includes(c.key) && !c.secret);
   const setFill = (key: string, value: string) => setFilled((f) => {
     const next = { ...f };
     if (!value) delete next[key];
     else {
-      const [kind, step] = value.split(':');
-      next[key] = { kind: kind as FilledFrom['kind'], step: Number(step) };
+      const [kind, step, field] = value.split(':');
+      next[key] = { kind: kind as FilledFrom['kind'], step: Number(step), ...(field ? { field } : {}) };
     }
     return next;
   });
@@ -181,7 +183,7 @@ export default function ColumnEditor({ sheet, bookColumns, onSaved, onCancel }: 
         <div className="space-y-2 border-t border-hairline-soft pt-4" data-testid="filled-from">
           <p className="text-sm font-semibold text-ink">Filled from the matter</p>
           <p className="text-xs text-ink-muted">
-            A column can be filled from a task of {def?.name ?? 'the linked service'}: Yes / No as the task is done, or the filing date saved on it.
+            A column can be filled from a task of {def?.name ?? 'the linked service'}: Yes / No as the task is done, the filing date saved on it, or a value recorded on it.
             The sheet follows the matter; a person&apos;s correction stays until the task changes.
           </p>
           <ul className="space-y-2">
@@ -190,10 +192,14 @@ export default function ColumnEditor({ sheet, bookColumns, onSaved, onCancel }: 
               return (
                 <li key={c.key} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                   <label htmlFor={`fill-${c.key}`} className="text-sm text-ink">{c.label}</label>
-                  <select id={`fill-${c.key}`} value={rule ? `${rule.kind}:${rule.step}` : ''} onChange={(e) => setFill(c.key, e.target.value)} className="input-field sm:w-80 min-h-11">
+                  <select id={`fill-${c.key}`} value={rule ? `${rule.kind}:${rule.step}${rule.field ? `:${rule.field}` : ''}` : ''} onChange={(e) => setFill(c.key, e.target.value)} className="input-field sm:w-80 min-h-11">
                     <option value="">Typed by people</option>
                     {tasks.map((st) => <option key={`d${st.stepNumber}`} value={`step_done:${st.stepNumber}`}>{st.title} — done</option>)}
                     {c.type === 'date' && tasks.map((st) => <option key={`f${st.stepNumber}`} value={`step_filing_date:${st.stepNumber}`}>{st.title} — filing date</option>)}
+                    {/* Story 48.9: a value staff record on the task (a date column takes only dates). */}
+                    {tasks.flatMap((st) => (st.recordFields ?? [])
+                      .filter((rf) => c.type !== 'date' || rf.type === 'date')
+                      .map((rf) => <option key={`v${st.stepNumber}:${rf.key}`} value={`step_value:${st.stepNumber}:${rf.key}`}>{st.title} — {rf.label}</option>))}
                   </select>
                 </li>
               );

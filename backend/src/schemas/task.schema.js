@@ -273,3 +273,11 @@ export const filedOnCorrectionSchema = z.object({
     }, "Enter a valid date.")
     .nullable(),
 }).strict();
+
+// Story 48.9 (LT #398, 12 Dec): PUT /api/tasks/:taskId/steps/:stepNumber/values.
+// Shape only; which keys a task takes and what a date must be are checked
+// against the task's recordFields (shared/workflows/recordFields.js).
+export const recordedValuesSchema = z.object({
+  values: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/), z.string().max(100).nullable())
+    .refine((v) => Object.keys(v).length >= 1 && Object.keys(v).length <= 6, 'Send one to six values.'),
+}).strict();

@@ -402,6 +402,13 @@ export const saveFormStep = (
   );
 
 /** LT #386: stop (false) or resume (true) automatic creation of the client's GST return matters. Admin / manager. */
+/** Story 48.9 (LT #398): save values staff record on a task; null removes one. */
+export const saveRecordedValues = (taskId: string, stepNumber: number, values: Record<string, string | null>) =>
+  apiFetch<{ stepNumber: number; values: Record<string, string>; changed: boolean }>(
+    `/api/tasks/${taskId}/steps/${stepNumber}/values`,
+    { method: 'PUT', body: JSON.stringify({ values }) },
+  );
+
 export const setGstAutoCreation = (taskId: string, on: boolean) =>
   apiFetch<{ gstAutoCreation: 'monthly' | 'quarterly' | null }>(
     `/api/tasks/${taskId}/gst-auto-creation`,

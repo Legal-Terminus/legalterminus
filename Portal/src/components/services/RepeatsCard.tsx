@@ -23,6 +23,44 @@ function savedTags(r: ServiceRecurring | null): TagDraft[] {
   return r?.filingStep ? [{ step: String(r.filingStep), label: 'Filing' }] : [];
 }
 
+type ReminderMode = '' | 'day' | 'after';
+
+/**
+ * LT #403 (12 Dec) — when the client is reminded: on a day of the month the
+ * matter opens, or a number of days after it opens. Either way, only while the
+ * client's data has not come.
+ */
+function ReminderField({ mode, n, invalid, disabled, onMode, onN }: {
+  mode: ReminderMode; n: string; invalid: boolean; disabled: boolean;
+  onMode: (m: ReminderMode) => void; onN: (v: string) => void;
+}) {
+  return (
+    <fieldset className="block text-sm sm:col-span-2" data-testid="repeats-reminder">
+      <legend className="font-medium text-ink-soft">Remind the client</legend>
+      <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+        <select aria-label="Remind the client" value={mode} disabled={disabled} onChange={(e) => onMode(e.target.value as ReminderMode)} className="input-field w-full min-h-11 sm:w-72">
+          <option value="">No reminder</option>
+          <option value="after">Days after the matter opens</option>
+          <option value="day">On a day of the month</option>
+        </select>
+        {mode && (
+          <input
+            aria-label={mode === 'after' ? 'Days after the matter opens' : 'Remind the client on day'} inputMode="numeric" value={n} disabled={disabled}
+            onChange={(e) => onN(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+            placeholder={mode === 'after' ? 'Days' : 'Day'} className="input-field w-full min-h-11 sm:w-28"
+          />
+        )}
+      </div>
+      <span className={`mt-1 block text-xs ${invalid ? 'text-red-600' : 'text-ink-faint'}`}>
+        {invalid ? 'Enter a number from 1 to 28.'
+          : mode === 'after' ? 'Counted from the day the matter opens (opened on the 1st + 5 days = the 6th), if the client\'s data has still not come.'
+            : mode === 'day' ? 'Of the month the matter opens, if the client\'s data has still not come.'
+              : 'The client is not reminded.'}
+      </span>
+    </fieldset>
+  );
+}
+
 /**
  * LT #398–#403 — "Repeats": make a service open one matter per period for the
  * clients who opt in (on the 1st after each month or quarter ends), email them
@@ -55,17 +93,29 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
   // LT #400 (8 Dec): one or more tasks that take a filing date, each with its own name.
   const [tags, setTags] = useState<TagDraft[]>(() => savedTags(saved));
   const [dueKey, setDueKey] = useState<string>(saved?.dueKeys?.[0] ?? '');
-  const [reminderDay, setReminderDay] = useState<string>(saved?.reminderDay ? String(saved.reminderDay) : '');
+  // LT #403 (12 Dec): a day of the month, or days after the matter opens.
+  const [reminderMode, setReminderMode] = useState<ReminderMode>(saved?.reminderAfterDays ? 'after' : saved?.reminderDay ? 'day' : '');
+  const [reminderN, setReminderN] = useState<string>(String(saved?.reminderAfterDays ?? saved?.reminderDay ?? ''));
   // The parent remounts this card (its `key`) when the saved setting changes.
 
-  const dayNumber = reminderDay ? Number(reminderDay) : null;
-  const dayInvalid = dayNumber != null && (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 28);
+  const reminderNumber = reminderMode && reminderN ? Number(reminderN) : null;
+  const dayInvalid = !!reminderMode && (reminderNumber == null || !Number.isInteger(reminderNumber) || reminderNumber < 1 || reminderNumber > 28);
+  const reminder = {
+    reminderDay: reminderMode === 'day' ? reminderNumber : null,
+    reminderAfterDays: reminderMode === 'after' ? reminderNumber : null,
+  };
+  const reminderField = (
+    <ReminderField
+      mode={reminderMode} n={reminderN} invalid={dayInvalid} disabled={!canEdit}
+      onMode={setReminderMode} onN={setReminderN}
+    />
+  );
 
   const save = useMutation({
-    mutationFn: () => saveServiceRecurring(service.categoryId, service.key, isGst ? { frequency: null, reminderDay: dayNumber } : frequency ? {
+    mutationFn: () => saveServiceRecurring(service.categoryId, service.key, isGst ? { frequency: null, ...reminder } : frequency ? {
       frequency,
       filingSteps: tags.filter((t) => t.step).map((t) => ({ step: Number(t.step), label: t.label.trim() || 'Filing' })),
-      reminderDay: dayNumber,
+      ...reminder,
       dueKeys: dueKey ? [dueKey] : [],
     } : { frequency: null }),
     onSuccess: () => {
@@ -81,7 +131,7 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
   // "Completed" / "Done" marker, which nobody works, is left out.
   const workSteps = steps.filter((s) => !isSyntheticFinalStep(s));
   const summary = isGst
-    ? `GST returns: by each client's GST setting${saved?.reminderDay ? `, reminder on day ${saved.reminderDay}` : ''}`
+    ? `GST returns: by each client's GST setting${saved?.reminderAfterDays ? `, reminder ${saved.reminderAfterDays} days after opening` : saved?.reminderDay ? `, reminder on day ${saved.reminderDay}` : ''}`
     : saved?.frequency ? `Repeats ${saved.frequency === 'client' ? 'monthly or quarterly (per client)' : saved.frequency}` : 'Does not repeat';
 
   return (
@@ -92,17 +142,7 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
             A GST return matter is opened on the 1st after each month or quarter for every client whose GST return filing is set to
             Monthly or Quarterly (client profile), and the client is emailed for the data.
           </p>
-          <label className="block text-sm sm:max-w-xs">
-            <span className="font-medium text-ink-soft">Remind the client on day</span>
-            <input
-              aria-label="Remind the client on day" inputMode="numeric" value={reminderDay} disabled={!canEdit}
-              onChange={(e) => setReminderDay(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
-              placeholder="No reminder" className="input-field mt-1 w-full min-h-11"
-            />
-            <span className={`mt-1 block text-xs ${dayInvalid ? 'text-red-600' : 'text-ink-faint'}`}>
-              {dayInvalid ? 'Enter a day from 1 to 28.' : 'Of the month the matter opens, if the client\'s data has still not come. Leave empty for no reminder.'}
-            </span>
-          </label>
+          {reminderField}
           <p className="text-sm">
             <Link to="/settings/email-templates" className="font-medium text-brand-700 hover:underline">Edit the emails</Link>
             <span className="text-ink-faint"> — the GST data request and the reminder.</span>
@@ -183,17 +223,7 @@ export default function RepeatsCard({ service, steps }: { service: CatalogServic
                   </select>
                   <span className="mt-1 block text-xs text-ink-faint">Quoted in the email as the last date, from the statutory calendar.</span>
                 </label>
-                <label className="block text-sm">
-                  <span className="font-medium text-ink-soft">Remind the client on day</span>
-                  <input
-                    aria-label="Remind the client on day" inputMode="numeric" value={reminderDay} disabled={!canEdit}
-                    onChange={(e) => setReminderDay(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
-                    placeholder="No reminder" className="input-field mt-1 w-full min-h-11"
-                  />
-                  <span className={`mt-1 block text-xs ${dayInvalid ? 'text-red-600' : 'text-ink-faint'}`}>
-                    {dayInvalid ? 'Enter a day from 1 to 28.' : 'Of the month the matter opens, if the client\'s data has still not come. Leave empty for no reminder.'}
-                  </span>
-                </label>
+                {reminderField}
               </>
             )}
           </div>

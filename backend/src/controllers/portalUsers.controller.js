@@ -226,7 +226,7 @@ export const createUser = async (req, res) => {
     const {
       name, email, phone, role,
       designation, joiningDate, fathersName, dateOfBirth, address,
-      organisation, businessName, professionalName, professionalUid, groupCompany, gstNumber, panNumber, aadhaarNumber, state, emailIds,
+      organisation, businessName, professionalName, professionalUid, groupCompany, gstNumber, panNumber, tanNumber, epfNumber, esiNumber, aadhaarNumber, state, emailIds,
       altPhone, contactDesignation, // #205
       gstReturnFrequency, // #219
     } = req.body;
@@ -243,7 +243,7 @@ export const createUser = async (req, res) => {
     const profileData = clean({
       name, email, phone,
       designation, joiningDate, fathersName, dateOfBirth, address,
-      organisation, businessName, professionalName, groupCompany, gstNumber, panNumber, aadhaarNumber, state,
+      organisation, businessName, professionalName, groupCompany, gstNumber, panNumber, tanNumber, epfNumber, esiNumber, aadhaarNumber, state,
       altPhone, contactDesignation,
       // #219: the day it was chosen decides the first period opened.
       ...(role === 'client' && gstReturnFrequency ? { gstReturnFrequency, gstReturnFrequencySetAt: new Date().toISOString() } : {}),
@@ -290,7 +290,7 @@ export const updateUser = async (req, res) => {
     const {
       name, phone, role,
       designation, joiningDate, fathersName, dateOfBirth, address,
-      organisation, businessName, professionalName, professionalUid, groupCompany, gstNumber, panNumber, aadhaarNumber, state, emailIds,
+      organisation, businessName, professionalName, professionalUid, groupCompany, gstNumber, panNumber, tanNumber, epfNumber, esiNumber, aadhaarNumber, state, emailIds,
       altPhone, contactDesignation, // #205
       gstReturnFrequency, // #219
     } = req.body;
@@ -319,7 +319,7 @@ export const updateUser = async (req, res) => {
       ...normalizeUserProfile({ name, phone }),
       role: writableRole,
       designation, joiningDate, fathersName, dateOfBirth, address,
-      organisation, businessName, professionalName, groupCompany, gstNumber, panNumber, aadhaarNumber, state,
+      organisation, businessName, professionalName, groupCompany, gstNumber, panNumber, tanNumber, epfNumber, esiNumber, aadhaarNumber, state,
       altPhone, contactDesignation,
       // #219: a change of frequency restarts the clock — the first period opened
       // is the one whose 1st falls on or after today. '' switches it off.

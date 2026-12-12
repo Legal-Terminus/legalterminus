@@ -40,6 +40,9 @@ const profileFields = {
   // are created for each period automatically. '' = we do not file them.
   gstReturnFrequency: z.union([z.enum(['monthly', 'quarterly']), z.literal('')]).optional(),
   panNumber: z.string().trim().max(20).optional(),
+  tanNumber: z.string().trim().max(20).optional(),
+  epfNumber: z.string().trim().max(30).optional(),
+  esiNumber: z.string().trim().max(30).optional(),
   aadhaarNumber: z.string().trim().max(20).optional(),
   state: optShort,
   emailIds: z.array(email).max(20).optional(),

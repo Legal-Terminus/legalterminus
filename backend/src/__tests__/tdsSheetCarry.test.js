@@ -29,3 +29,29 @@ test('a new quarter copies from the latest EARLIER quarter, not the last row cre
   assert.equal(latestEarlierRow(rows, 'not a period').values.user_id, 'q4old'); // unordered: newest row
   assert.equal(latestEarlierRow([], 'Q1 2026-27'), null);
 });
+
+// LT #398 (12 Dec): the TAN is the client's (profile) and carries even from
+// earlier quarters that were typed or uploaded, not linked to the client.
+
+test('the TAN column is filled from the client profile', async () => {
+  const { deriveMatterRow } = await import('../services/matterSheet.service.js');
+  const cols = [{ key: 'tan', type: 'text', carryForward: true }, { key: 'company_name', type: 'text' }];
+  assert.deepEqual(
+    deriveMatterRow({ fields: cols, task: { id: 'm1', organisation: 'ABC Ltd' }, client: { tanNumber: ' BBNA01234C ' } }),
+    { tan: 'BBNA01234C', company_name: 'ABC Ltd' },
+  );
+  assert.equal(deriveMatterRow({ fields: cols, task: { id: 'm1' }, client: {} }).tan, null); // none yet: carried instead
+});
+
+test('carry sources: own rows plus unlinked rows, never another client\'s', async () => {
+  const { carrySourceRows } = await import('../services/matterSheet.service.js');
+  const own = [{ id: 'a', sourceClientUid: 'c1' }];
+  const unlinked = [
+    { id: 'a', sourceClientUid: 'c1' },  // the same row found twice
+    { id: 'b' },                          // uploaded from Excel
+    { id: 'c', sourceClientUid: null },
+    { id: 'd', sourceClientUid: 'c2' },  // another client with the same company name
+  ];
+  assert.deepEqual(carrySourceRows({ own, unlinked, clientUid: 'c1' }).map((r) => r.id), ['a', 'b', 'c']);
+  assert.deepEqual(carrySourceRows({ clientUid: 'c1' }), []);
+});

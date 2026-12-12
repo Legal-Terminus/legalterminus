@@ -192,8 +192,12 @@ export const serviceRecurringSchema = z.object({
     .refine((a) => new Set(a.map((t) => t.step)).size === a.length, 'Each task can have only one filing date.')
     .optional(),
   reminderDay: z.number().int().min(1).max(28).nullable().optional(),
+  // LT #403 (12 Dec): …or this many days after the matter opens. One or the other.
+  reminderAfterDays: z.number().int().min(1).max(28).nullable().optional(),
   dueKeys: z.array(z.string().trim().regex(/^[a-z0-9_]{1,40}$/)).max(4).optional(),
-}).strict();
+}).strict().refine((b) => !(b.reminderDay && b.reminderAfterDays), {
+  message: 'Choose either a day of the month or a number of days after the matter opens.', path: ['reminderAfterDays'],
+});
 
 // PUT /api/portal/users/:uid/recurring — a client's schedule for one service.
 export const clientRecurringSchema = z.object({

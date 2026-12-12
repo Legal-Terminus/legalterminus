@@ -116,7 +116,7 @@ router.get(
       res.json({
         services: families.filter((f) => f.active !== false).map((f) => ({
           id: f.id, label: f.label, serviceKeys: f.serviceKeys, frequency: f.frequency,
-          filingSteps: f.filingTags, reminderDay: f.reminderDay, dueKeys: f.dueKeys,
+          filingSteps: f.filingTags, reminderDay: f.reminderDay, reminderAfterDays: f.reminderAfterDays, dueKeys: f.dueKeys,
         })),
       });
     } catch (err) {
@@ -148,17 +148,20 @@ router.put(
       if (!snap.exists || !snap.data()?.services?.[key]) {
         return res.status(404).json({ error: 'Service not found.' });
       }
-      const { frequency, filingStep = null, filingSteps, reminderDay = null, dueKeys = [] } = req.body;
+      const { frequency, filingStep = null, filingSteps, reminderDay = null, reminderAfterDays = null, dueKeys = [] } = req.body;
       // LT #400 (8 Dec): the tags are the one source; an older Portal's single
       // `filingStep` is saved as one tag, and the old field is dropped.
       const previous = { ...(snap.data().services[key].recurring ?? {}) };
       delete previous.filingStep;
       const tags = filingTagsOf({ filingSteps: filingSteps ?? (filingStep ? [{ step: filingStep, label: 'Filing' }] : []) });
       const stamp = { updatedAt: new Date().toISOString(), updatedBy: req.user.uid };
-      // GST repeats by each client's GST setting: only its reminder day (LT #403) is set here.
+      // GST repeats by each client's GST setting: only its reminder (LT #403) is set here.
+      // LT #403 (12 Dec): a day of the month OR days after the matter opens — both
+      // fields are always written, so the one not chosen is cleared.
+      const reminder = { reminderDay: reminderAfterDays ? null : reminderDay, reminderAfterDays };
       const recurring = isGst
-        ? (reminderDay ? { reminderDay, ...stamp } : null)
-        : frequency ? { ...previous, frequency, filingSteps: tags, reminderDay, dueKeys, ...stamp } : null;
+        ? (reminderDay || reminderAfterDays ? { ...reminder, ...stamp } : null)
+        : frequency ? { ...previous, frequency, filingSteps: tags, ...reminder, dueKeys, ...stamp } : null;
       await ref.update({ [`services.${key}.recurring`]: recurring });
       invalidateServiceConfigCache();
       invalidateRecurringServices();

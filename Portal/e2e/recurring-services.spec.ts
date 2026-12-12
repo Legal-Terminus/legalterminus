@@ -171,6 +171,34 @@ test('#403: on the 5th the client is reminded once while the data has not come',
   expect(events.filter((e) => e.type === 'REMINDER_SENT')).toHaveLength(1);
 });
 
+// LT #403 (12 Dec): the reminder can go N days after the matter opens instead.
+test('#403 (12 Dec): reminder N days after the matter opens, set on the Repeats card', async ({ adminPage }) => {
+  await adminPage.goto(`services/${KEY}`);
+  await expect(adminPage.getByLabel('Remind the client', { exact: true })).toHaveValue('day', { timeout: 30_000 });
+  await adminPage.getByLabel('Remind the client', { exact: true }).selectOption('after');
+  await adminPage.getByLabel('Days after the matter opens').fill('5');
+  await adminPage.getByTestId('repeats-reminder').locator('xpath=ancestor::div[contains(@class,"space-y-4")][1]')
+    .getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(adminPage.getByText('Saved. Clients you switch on').first()).toBeVisible({ timeout: 20_000 });
+  const a = await admin();
+  try {
+    const { services } = await (await a.get('/api/service-config/recurring')).json() as { services: { id: string; reminderDay: number | null; reminderAfterDays: number | null }[] };
+    const mine = services.find((x) => x.id === KEY);
+    expect(mine?.reminderAfterDays).toBe(5);
+    expect(mine?.reminderDay).toBeNull();
+    // Q1 opened today (real time) and its data never came: due 5 days from today, India time.
+    const q1 = matters[0];
+    const day = (n: number) => new Date(Date.now() + 330 * 60_000 + n * 86_400_000).toISOString().slice(0, 10);
+    expect((await runReminders(day(4))).reminded.map((r) => r.taskId)).not.toContain(q1);
+    expect((await runReminders(day(5))).reminded.map((r) => r.taskId)).toContain(q1);
+    expect((await runReminders(day(6))).reminded.map((r) => r.taskId)).not.toContain(q1);
+    // Both at once are refused; back to the 5th for the later tests.
+    expect((await a.put(`/api/service-config/${CATEGORY}/${KEY}/recurring`, { data: { frequency: 'quarterly', reminderDay: 5, reminderAfterDays: 5 } })).status()).toBe(400);
+    const res = await a.put(`/api/service-config/${CATEGORY}/${KEY}/recurring`, { data: { frequency: 'quarterly', filingStep: 2, reminderDay: 5, dueKeys: ['tds_payment'] } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  } finally { await a.dispose(); }
+});
+
 test('the filing task cannot be completed without its filing date', async () => {
   const q2 = matters[1];
   const a = await admin();
@@ -251,6 +279,28 @@ test('the TDS Sheet linked to the service: one row per quarter, filled from the 
   // Q1 is earlier: untouched.
   expect((await listWorksheet('admin', 'tds')).find((x) => x.id === q1!.id)?.values.user_id ?? null).not.toBe(`U-${RUN}`);
   await b.dispose();
+});
+
+// LT #398 (12 Dec): the TAN is the client's — entered on their profile, it fills every quarter's row.
+test('#398 (12 Dec): the TAN on the client profile fills the TDS Sheet rows', async () => {
+  const tan = `PROF${String(Date.now()).slice(-6)}`;
+  const a = await admin();
+  try {
+    let res = await a.patch(`/api/portal/users/${client()}`, { data: { tanNumber: tan } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 16_000)); // past the sync's 15-second recency window
+    await expect(async () => {
+      await a.get('/api/worksheets/sheets/tds/records?limit=1'); // opening the sheet runs the sync
+      const rows = (await listWorksheet('admin', 'tds')).filter((r) => String(r.values.period ?? '').endsWith(fy(year)));
+      expect(rows.length).toBeGreaterThanOrEqual(3);
+      for (const r of rows) expect(r.values.tan).toBe(tan);
+    }).toPass({ timeout: 40_000 });
+    res = await a.patch(`/api/portal/users/${client()}`, { data: { tanNumber: '' } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  } finally {
+    await a.patch(`/api/portal/users/${client()}`, { data: { tanNumber: '' } }).catch(() => {});
+    await a.dispose();
+  }
 });
 
 test('stop on the matter switches the client off for this service only', async () => {

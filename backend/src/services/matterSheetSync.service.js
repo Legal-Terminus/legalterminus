@@ -22,7 +22,7 @@ import { logger } from '../config/logger.js';
 import { BOOKS, SHEETS } from '../config/worksheetDefinitions.js';
 import { bookFields, resolveSheet, sheetRecordKey } from './worksheetEngine.service.js';
 import { gstReturnServiceKeys } from './gstMatterTags.service.js';
-import { carriedEdit, carryForwardValues, deriveMatterRow, latestEarlierRow, derivedFieldsOf, mergeMatterRow, sheetForMatter } from './matterSheet.service.js';
+import { carriedEdit, carryForwardValues, carrySourceRows, deriveMatterRow, latestEarlierRow, derivedFieldsOf, mergeMatterRow, sheetForMatter } from './matterSheet.service.js';
 import { familyOfTask, recurringFamilies } from './recurringFamilies.service.js';
 import { periodObjectOf, periodRank } from './gstReturnSheet.service.js';
 import { sealSecret, secretFieldsOf, secretWrites } from './worksheetSecrets.service.js';
@@ -134,7 +134,17 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
       // row — before its key is made, since the TAN is part of it.
       if (carries && !p.row && p.task.clientUid) {
         const prev = await db.collection(RECORDS).where('book', '==', bookKey).where('sourceClientUid', '==', p.task.clientUid).get();
-        const latest = latestEarlierRow(prev.docs.map((x) => x.data()), p.merge.values.period);
+        // LT #398 (12 Dec): the TAN did not carry when the client's earlier
+        // quarters were typed or uploaded (no `sourceClientUid`), so also look
+        // for unlinked rows with the client's TAN or company name.
+        const unlinked = [];
+        for (const [col, value] of [['tan', p.next.tan], ['company_name', p.next.company_name]]) {
+          if (!value || !fields.some((f) => f.key === col)) continue;
+          const rs = await db.collection(RECORDS).where('book', '==', bookKey).where(`values.${col}`, '==', value).get();
+          unlinked.push(...rs.docs.map((x) => ({ id: x.id, ...x.data() })));
+        }
+        const rows = carrySourceRows({ own: prev.docs.map((x) => ({ id: x.id, ...x.data() })), unlinked, clientUid: p.task.clientUid });
+        const latest = latestEarlierRow(rows, p.merge.values.period);
         if (latest) Object.assign(p.merge.values, carryForwardValues(fields, latest.values, p.merge.values));
         // A sealed password (TDS, LT #398) is copied as it is stored.
         const carriedSecrets = Object.fromEntries(secretFieldsOf(bookKey)
@@ -147,12 +157,24 @@ export async function syncBookFromMatters({ bookKey, config = {}, force = false,
     const holders = new Map();
     for (const part of chunks([...new Set(plans.map((p) => p.key).filter(Boolean))], 30)) {
       const rs = await db.collection(RECORDS).where('book', '==', bookKey).where('recordKey', 'in', part).get();
-      for (const d of rs.docs) holders.set(d.data().recordKey, [...(holders.get(d.data().recordKey) ?? []), d.id]);
+      for (const d of rs.docs) holders.set(d.data().recordKey, [...(holders.get(d.data().recordKey) ?? []), d]);
     }
     const claimed = new Set();
     for (const p of plans) {
       if (!p.key) continue;
-      const others = (holders.get(p.key) ?? []).filter((id) => id !== p.row?.id);
+      // LT #398 (12 Dec): a key known only after the carry (the TAN came from
+      // an earlier quarter) may name a typed / uploaded row for this period —
+      // adopt it rather than create a second row without a key.
+      const free = !p.row && !claimed.has(p.key) && (holders.get(p.key) ?? []).find((d) => !d.data().sourceMatterId && !adopted.has(d.id));
+      if (free) {
+        p.row = free;
+        adopted.add(free.id);
+        delete p.secrets;
+        p.merge = mergeMatterRow({ values: free.data().values ?? {}, derived: free.data().derived }, p.next, keys);
+        claimed.add(p.key);
+        continue;
+      }
+      const others = (holders.get(p.key) ?? []).map((d) => d.id).filter((id) => id !== p.row?.id);
       if (others.length || claimed.has(p.key)) p.key = p.row?.data()?.recordKey ?? null; else claimed.add(p.key);
     }
 

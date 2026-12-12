@@ -8704,6 +8704,28 @@ The firm's comments of 8 Dec (#400) and 9 Dec (#398). Branch `feat/398-400-tds-s
   on their first reveal or edit. The Excel download no longer carries these two columns (as GST).
 
 
+### TAN on the profile, values recorded on a task, reminder N days after opening, EPF & ESI Sheet (2026-12-12, #398, #403, #446) — on QA, not released
+
+The firm's comments of 12 Dec on #398 and #403, and #446. Built in Ambyflow first (Stories 48.7–48.10, PR #57),
+ported by content. Branch `feat/398-403-446-tan-reminder-values-epf`.
+- **#398 TAN (bug):** the 9 Dec carry copied only from rows linked to the client; the firm's quarters were
+  uploaded, so the TAN never carried. Now the TAN is on the client's profile (TAN Number) and fills every
+  quarter's row; without one, a new quarter carries from uploaded rows matched by TAN or company name.
+- **#398 four filing values:** a workflow task can list up to six values to record (date / text, required or
+  not). LT sets "Filing of TDS Return" to Salary / Non-Salary Filing Date and PR No. of Salary / Non-Salary
+  Filing, then links each to its TDS Sheet column under Edit columns → Filled from.
+- **#403:** Remind the client → *Days after the matter opens* (5 → opened on the 1st, reminded on the 6th),
+  for GST, TDS Return Filing and TDS Payment; set on each service's Repeats card after release. The two TDS
+  reminder templates asked for already existed (one per recurring service, since lt.34).
+- **#446:** EPF & ESI Sheet with the firm's columns; EPF No. / ESI No. on the client profile; passwords sealed
+  and carried; statuses Filed / Pending from tasks. LT links its three services after release.
+- Tests: backend 727/727 (new: recordFields, epfEsiSheet, tdsSheetCarry +2, recurringReminders +2);
+  Portal build clean; e2e on qa-data: recurring-services, step-values, epf-esi-sheet, worksheets,
+  matter-sheets, gst-return-filing 55/55 (12 Dec).
+- Risks / open items: one row per matter on the EPF & ESI Sheet (separate EPF and ESI matters → two rows a
+  month); existing clients have no TAN / EPF / ESI on their profile until entered; a matter over 7 days past
+  its days-after reminder date when the setting is switched on is not reminded. User-visible: yes.
+
 ### Major dependency upgrades: firebase-admin 14, firebase 13; Capacitor 9 held (2026-12-07, #422) ✅ firebase parts released v1.6.0-lt.37; Capacitor 9 open
 
 Branch `chore/422-major-upgrades`. Design notes: `architecture.md`, "Dependency sources and the

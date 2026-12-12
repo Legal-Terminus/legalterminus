@@ -889,7 +889,7 @@ export interface WsSheetLite {
   }[];
   serial?: boolean;
   /** LT #398: columns filled from the linked matters' tasks. */
-  filledFrom?: Record<string, { kind: 'step_done' | 'step_filing_date'; step: number }>;
+  filledFrom?: Record<string, { kind: 'step_done' | 'step_filing_date' | 'step_value'; step: number; field?: string }>;
 }
 
 /** Every record of a sheet (all pages). */

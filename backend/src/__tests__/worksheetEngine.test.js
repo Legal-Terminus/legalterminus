@@ -25,7 +25,7 @@ const THIS_QUARTER = duePeriod('quarterly', indiaDate()).title;
 test('five trademark reports share one book; fourteen company worksheets each have their own', () => {
   assert.deepEqual(MODULES.trademark.sheets, ['tm_master', 'tm_register', 'tm_opposition_raised', 'tm_opposition_received', 'tm_assignment']);
   for (const s of MODULES.trademark.sheets) assert.equal(SHEETS[s].book, 'trademark');
-  assert.equal(MODULES.company.sheets.length, 14);
+  assert.equal(MODULES.company.sheets.length, 15); // LT #446: EPF & ESI Sheet
   for (const s of MODULES.company.sheets) assert.equal(SHEETS[s].book, s);
   assert.deepEqual(BOOKS.trademark.recordKey, ['application_no']);
 });
