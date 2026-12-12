@@ -67,18 +67,20 @@ export function missingRecordedValues(stepDef, stepDoc) {
 export function checkRecordedValues(stepDef, input) {
   const byKey = new Map((stepDef?.recordFields ?? []).map((f) => [f.key, f]));
   if (!byKey.size) return { ok: false, message: 'This task has no values to record.' };
-  const set = {};
+  // Keyed by the DEFINITION's key (never the request's string), in a
+  // prototype-free map, so no request value names a property to write.
+  const out = new Map();
   for (const [key, raw] of Object.entries(input ?? {})) {
     const f = byKey.get(key);
     if (!f) return { ok: false, message: 'Unknown value for this task.' };
     const v = raw == null ? '' : String(raw).trim();
-    if (!v) { set[key] = null; continue; }
+    if (!v) { out.set(f.key, null); continue; }
     if (f.type === 'date' && !isRecordDate(v)) return { ok: false, message: `Enter ${f.label} as a valid date.` };
     if (f.type === 'text' && v.length > MAX_RECORDED_TEXT) return { ok: false, message: `${f.label} is too long (at most ${MAX_RECORDED_TEXT} characters).` };
-    set[key] = v;
+    out.set(f.key, v);
   }
-  if (!Object.keys(set).length) return { ok: false, message: 'Nothing to save.' };
-  return { ok: true, set };
+  if (!out.size) return { ok: false, message: 'Nothing to save.' };
+  return { ok: true, set: Object.fromEntries(out) };
 }
 
 /** The history line for a change: "PR No. of Salary Filing: 1234 (was 1200)". */
