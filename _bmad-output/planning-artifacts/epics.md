@@ -8742,3 +8742,12 @@ Node.js pin", paragraph "Major upgrades of 2026-12-07".
   Capacitor 9 further needs Xcode 27, Android SDK 37 / AGP 9.4, minSdk 26 (drops Android 7.x) and
   edge-to-edge. Next step: a separate change once the plugin's 9.0.0 is published.
 - User-visible: no.
+
+### Dependency batch: Dependabot #450, #451, #452 and Frontend vite 7.3.8 (2026-12-19, no issue — weekly maintenance M-7) 🔄 In review
+
+Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all touch `Portal/package-lock.json`.
+- **#451** Portal `vite` 8.3.3 → 8.4.4 and **Frontend `vite` 7.3.7 → 7.3.8** (by hand; no Dependabot PR covered it): clears the two critical "network-exposed dev server" alerts. Dev only; neither `dev` script binds beyond localhost.
+- **#452** Portal `minimatch` → 11.0.19 (dev). **#450** minor-and-patch group across Frontend, Portal and backend (45 updates); the one conflict, `Portal/package.json`, took the higher of each (`typescript-eslint` ^8.75.0, `vite` ^8.4.4).
+- Left on purpose: MobileApp `tar` / `glob` / `minimatch` (19 high, 5 medium, dev only, under `@capacitor/cli` 8) clear only with `@capacitor/cli` 9.2.0, so they go with Capacitor 9 (#422). Backend `minimatch` under `nodemon` (dev) stays.
+- Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `vite build`. `npm audit`: 0 critical/high in Portal, Frontend and backend.
+- User-visible: no.
