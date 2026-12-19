@@ -8743,7 +8743,7 @@ Node.js pin", paragraph "Major upgrades of 2026-12-07".
   edge-to-edge. Next step: a separate change once the plugin's 9.0.0 is published.
 - User-visible: no.
 
-### Dependency batch: Dependabot #450, #451, #452 and Frontend vite 7.3.8 (2026-12-19, no issue — weekly maintenance M-7) 🔄 In review
+### Dependency batch: Dependabot #450, #451, #452 and Frontend vite 7.3.8 (2026-12-19, no issue — weekly maintenance M-7) ✅ Released v1.6.0-lt.39
 
 Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all touch `Portal/package-lock.json`.
 - **#451** Portal `vite` 8.3.3 → 8.4.4 and **Frontend `vite` 7.3.7 → 7.3.8** (by hand; no Dependabot PR covered it): clears the two critical "network-exposed dev server" alerts. Dev only; neither `dev` script binds beyond localhost.
