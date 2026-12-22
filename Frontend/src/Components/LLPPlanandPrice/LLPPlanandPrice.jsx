@@ -47,7 +47,6 @@ const DEFAULT_PLANS = [
       "Trademark search + Class application (1 class, govt fee extra)",
       "Startup India / DPIIT registration assistance",
       "Form 11 + Form 8 first-year filing assistance (govt fee extra)",
-      "Form 8 first-year filing assistance (govt fee extra)",
       "Annual ITR Filing — LLP",
       "ITR Filing for 2 Designated Partners",
     ],
