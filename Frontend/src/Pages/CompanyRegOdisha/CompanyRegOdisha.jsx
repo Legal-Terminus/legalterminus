@@ -6,13 +6,11 @@ const CroPlans = React.lazy(() => import('../../Components/CroPlans/CroPlans'))
 const CroGovtCosts = React.lazy(() => import('../../Components/CroGovtCosts/CroGovtCosts'))
 const CroTermCondition = React.lazy(() => import('../../Components/CroTermCondition/CroTermCondition'))
 const CroPriority = React.lazy(() => import('../../Components/CroPriority/CroPriority'))
-const CroTabs = React.lazy(() => import('../../Components/CroTabs/CroTabs'))
 const CroOverview = React.lazy(() => import('../../Components/CroOverview/CroOverview'))
 const CroTypes = React.lazy(() => import('../../Components/CroTypes/CroTypes'))
 const CroBenefits = React.lazy(() => import('../../Components/CroBenefits/CroBenefits'))
 const CroProcess = React.lazy(() => import('../../Components/CroProcess/CroProcess'))
 const CroDocuments = React.lazy(() => import('../../Components/CroDocuments/CroDocuments'))
-const CroFAQ = React.lazy(() => import('../../Components/CroFAQ/CroFAQ'))
 
 const CompanyRegOdisha = () => {
   return (
@@ -48,10 +46,6 @@ const CompanyRegOdisha = () => {
           <CroPriority />
         </Suspense>
       </div>
-
-      <Suspense fallback={<div />}>
-        <CroTabs />
-      </Suspense>
 
       <div id="pubpvt-nav-sections">
 
@@ -92,14 +86,6 @@ const CompanyRegOdisha = () => {
         <div id="documents">
           <Suspense fallback={<div />}>
             <CroDocuments />
-          </Suspense>
-        </div>
-
-        <div className="section-divider" />
-
-        <div id="faq">
-          <Suspense fallback={<div />}>
-            <CroFAQ />
           </Suspense>
         </div>
 
