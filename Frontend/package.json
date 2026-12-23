@@ -19,7 +19,7 @@
     "check:content": "node scripts/check-content.mjs"
   },
   "dependencies": {
-    "@emailjs/browser": "^4.4.1",
+    "@emailjs/browser": "^5.0.3",
     "firebase": "^13.5.0",
     "framer-motion": "^12.26.2",
     "react": "^19.3.1",
