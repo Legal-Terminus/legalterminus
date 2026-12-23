@@ -46,6 +46,9 @@ const TermsConditions = () => {
           <li className="llp-tc-item">
             Out-of-Scope Items: Foreign LLP (FDI) compliance, FEMA / RBI reporting for foreign partners, change of designated partner post-incorporation, registered office shifting, conversion to / from Pvt Ltd, sectoral licences (FSSAI, IEC, RBI), and annual filings (Form 8, Form 11, ITR-5, DIR-3 KYC) are not included and quoted separately.
           </li>
+          <li className="llp-tc-item">
+            Trademark search and class application cover only the proposed mark. Any backdated filing will incur an additional professional fee of ₹2,500 plus 18% GST.
+          </li>
         </ol>
         </div>
       </div>
