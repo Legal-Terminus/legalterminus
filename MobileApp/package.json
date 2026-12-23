@@ -26,7 +26,7 @@
     "@capacitor/share": "^8.0.3",
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.4",
-    "firebase": "^13.4.0"
+    "firebase": "^13.5.1"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",
