@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react'
 import '../CompanyRegOdisha/CompanyRegOdisha.css'
 import TrademarkHero from '../../Components/TrademarkHero/TrademarkHero'
+import ChristmasOfferBanner from '../../Components/ChristmasOfferBanner/ChristmasOfferBanner'
 import tmLawImg from '../../assets/whypvt-imp.svg'
 import tmRegImg from '../../assets/whypvt-imp1.svg'
 
@@ -22,6 +23,9 @@ const TrademarkTerms = React.lazy(() => import('../../Components/TrademarkTerms/
 const TrademarkLanding = () => {
   return (
     <div className="cro-page">
+      {/* Christmas offer strip (hides itself after 31 Dec 2026) */}
+      <ChristmasOfferBanner targetId="tm-terms" />
+
       {/* Custom-designed hero */}
       <TrademarkHero />
 
@@ -33,9 +37,11 @@ const TrademarkLanding = () => {
 
       <div className="section-divider" />
 
-      <Suspense fallback={<div />}>
-        <TrademarkTerms />
-      </Suspense>
+      <div id="tm-terms">
+        <Suspense fallback={<div />}>
+          <TrademarkTerms />
+        </Suspense>
+      </div>
 
       <div className="section-divider" />
 

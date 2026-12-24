@@ -1,0 +1,76 @@
+.xmas-offer {
+  position: relative;
+  z-index: 5;
+  background: linear-gradient(90deg, #b3282d 0%, #c93a36 50%, #a8323a 100%);
+  color: #fff;
+  font-family: "Inter", sans-serif;
+  box-shadow: 0 2px 10px rgba(120, 20, 25, 0.25);
+}
+
+.xmas-offer__inner {
+  margin: 0 auto;
+  max-width: 1280px;
+  padding: 14px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  font-size: 17px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.xmas-offer__title {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.xmas-offer__text strong {
+  font-weight: 800;
+}
+
+.xmas-offer__cta {
+  color: #ffd54a;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 2px dashed #ffd54a;
+  padding-bottom: 1px;
+  margin-left: 6px;
+  white-space: nowrap;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.xmas-offer__cta:hover,
+.xmas-offer__cta:focus-visible {
+  color: #fff3c4;
+  border-color: #fff3c4;
+}
+
+.xmas-offer__icon {
+  font-size: 18px;
+}
+
+.xmas-offer__snow {
+  display: inline-block;
+  animation: xmas-spin 6s linear infinite;
+}
+
+@keyframes xmas-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-offer__snow { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .xmas-offer__inner {
+    padding: 10px 14px;
+    font-size: 14px;
+    gap: 4px 8px;
+  }
+  .xmas-offer__icon { font-size: 15px; }
+  .xmas-offer__snow { display: none; }
+}
