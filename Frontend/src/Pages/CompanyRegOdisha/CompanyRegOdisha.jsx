@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react'
 import "./CompanyRegOdisha.css";
 import CroBreadcrum from '../../Components/CroBreadcrum/CroBreadcrum'
+import ChristmasOfferBanner from '../../Components/ChristmasOfferBanner/ChristmasOfferBanner'
 
 const CroPlans = React.lazy(() => import('../../Components/CroPlans/CroPlans'))
 const CroGovtCosts = React.lazy(() => import('../../Components/CroGovtCosts/CroGovtCosts'))
@@ -17,6 +18,9 @@ const CroFAQ = React.lazy(() => import('../../Components/CroFAQ/CroFAQ'))
 const CompanyRegOdisha = () => {
   return (
     <div className="cro-page">
+      {/* Christmas offer strip (hides itself after 31 Dec 2026) */}
+      <ChristmasOfferBanner service="Company" price="₹3,999" targetId="cro-terms" />
+
       <div className="cro-page-hero">
         <CroBreadcrum />
       </div>
@@ -37,9 +41,11 @@ const CompanyRegOdisha = () => {
 
       <div className="section-divider" />
 
-      <Suspense fallback={<div />}>
-        <CroTermCondition />
-      </Suspense>
+      <div id="cro-terms">
+        <Suspense fallback={<div />}>
+          <CroTermCondition />
+        </Suspense>
+      </div>
 
       <div className="section-divider" />
 
