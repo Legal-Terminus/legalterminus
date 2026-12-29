@@ -12,7 +12,10 @@ import {
 } from 'react-icons/fa';
 import './Footer.css';
 
-import LOGO from '../../assets/legal.png';
+// #474/#476: a WebP of legal.png at 1389x421, the same proportions (15 KiB
+// instead of 130 KiB), shown 170-220px wide; width/height reserve its
+// space before it loads.
+import LOGO from '../../assets/legal-footer.webp';
 
 const Footer = () => {
   return (
@@ -98,7 +101,7 @@ const Footer = () => {
           {/* Center Brand */}
           <div className="footer-col footer-center">
             <div className="footer-brand">
-              <img src={LOGO} alt="Brand Logo" className="footer-logo" />
+              <img src={LOGO} alt="Brand Logo" className="footer-logo" width="1389" height="421" loading="lazy" decoding="async" />
             </div>
 
             <p className="footer-desc">

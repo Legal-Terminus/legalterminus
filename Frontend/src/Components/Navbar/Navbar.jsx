@@ -17,8 +17,7 @@ import {
   FaArrowRight,
   FaShoppingCart,
 } from "react-icons/fa";
-import { onAuthStateChanged } from "firebase/auth";
-import { getFirebaseAuth } from "../../utils/firebase";
+import { hasStoredSignIn } from "../../utils/storedSignIn.js";
 import { useCart, unitsIn } from "../../utils/cart.js";
 import { PAYMENTS_ENABLED } from "../../utils/pricing.js";
 import "./Navbar.css";
@@ -265,17 +264,38 @@ export default function NavbarAdvanced() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
 
-  // Initialize Firebase and listen for auth state changes
+  // Listen for auth state changes. #476: Firebase is loaded only when this
+  // browser holds a sign-in, or when one happens on this page (Login, Signup and
+  // the checkout announce it with "lt-auth-change"), so signed-out visitors do
+  // not download it.
   useEffect(() => {
-    try {
-      const auth = getFirebaseAuth();
-      const unsubscribe = onAuthStateChanged(auth, (user) => {
-        setLoggedIn(!!user);
-      });
-      return () => unsubscribe();
-    } catch {
-      // Firebase not configured in this environment — continue unauthenticated
-    }
+    let unsubscribe = () => {};
+    let cancelled = false;
+    let started = false;
+    const listen = () => {
+      if (started) return;
+      started = true;
+      Promise.all([import("firebase/auth"), import("../../utils/firebase")]).then(
+        ([{ onAuthStateChanged }, { getFirebaseAuth }]) => {
+          if (cancelled) return;
+          try {
+            unsubscribe = onAuthStateChanged(getFirebaseAuth(), (user) => {
+              setLoggedIn(!!user);
+            });
+          } catch {
+            // Firebase not configured in this environment — continue unauthenticated
+          }
+        },
+        () => {},
+      );
+    };
+    hasStoredSignIn().then((signedIn) => { if (signedIn) listen(); });
+    window.addEventListener("lt-auth-change", listen);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      window.removeEventListener("lt-auth-change", listen);
+    };
   }, []);
   const [scrolled, setScrolled] = useState(false);
   const [megaOpenFor, setMegaOpenFor] = useState(null);
