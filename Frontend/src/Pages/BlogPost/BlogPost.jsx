@@ -5,6 +5,7 @@ import { getPostBySlug, getRelatedPosts, posts, CATEGORIES } from "../../data/bl
 // scripts/vite-blog-posts.mjs. Opening a post downloads only that post's text.
 import postLoaders from "virtual:blog-posts";
 import "./BlogPost.css";
+import { isHydrating } from "../../utils/hydration";
 
 const BlogPost = () => {
   const { slug } = useParams();
@@ -22,10 +23,16 @@ const BlogPost = () => {
 
   // The loaded text, tagged with its slug: while it belongs to another post (or
   // nothing yet), this post is still loading. No state is set synchronously.
-  const [loaded, setLoaded] = useState({ slug: null, html: null });
+  // #474: when hydrating a prerendered post, its text is already on the page:
+  // start from it, so the first render matches and nothing is reloaded.
+  const [loaded, setLoaded] = useState(() => {
+    const prerendered = isHydrating() ? document.querySelector("#root .blogpost-content") : null;
+    return prerendered ? { slug, html: prerendered.innerHTML } : { slug: null, html: null };
+  });
 
   useEffect(() => {
     if (!post) { navigate("/blog", { replace: true }); return; }
+    if (loaded.slug === slug && loaded.html) return; // the prerendered text
     // #184: bodies are bundled, not fetched (WordPress is decommissioned).
     // Only the table's own entries: the slug comes from the address bar, and
     // `postLoaders["constructor"]` would otherwise be a built-in function.

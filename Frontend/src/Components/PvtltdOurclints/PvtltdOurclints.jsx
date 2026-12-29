@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from "react";
+import React, { useRef, useEffect, useState } from "react";
 import "./PvtltdOurclints.css";
 
 import { clientLogos } from "../../assets/clientLogos.js";
@@ -15,6 +15,27 @@ const OurClients = () => {
   const desiredRef = useRef(0);
   const pausedRef = useRef(false);
   const resumeTimerRef = useRef(null);
+
+  // #476: the logos wait until the section is near the screen, then all load
+  // at once. Plain loading="lazy" is not enough here: inside the scrolling strip
+  // a logo would only start loading as it scrolled into view, showing an empty
+  // tile first.
+  const [nearScreen, setNearScreen] = useState(false);
+  useEffect(() => {
+    const section = trackRef.current?.closest(".clients-root");
+    if (!section || typeof IntersectionObserver === "undefined") {
+      setNearScreen(true);
+      return undefined;
+    }
+    const io = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setNearScreen(true);
+        io.disconnect();
+      }
+    }, { rootMargin: "800px 0px" });
+    io.observe(section);
+    return () => io.disconnect();
+  }, []);
 
   const SPEED = 60;
   const SMOOTHING = 0.12;
@@ -132,7 +153,10 @@ const OurClients = () => {
               {logosDup.map((src, i) => (
                 <li className="clients-card" key={`logo-${i}`}>
                   <figure className="clients-logo">
-                    <img src={src} alt={`client-${i}`} className="clients-img" />
+                    {/* #476: the list twice, for the endless scroll (same files,
+                        fetched once). The tile (.clients-logo) has a fixed size,
+                        so a logo arriving late moves nothing. */}
+                    <img src={src} alt={`client-${i}`} className="clients-img" loading={nearScreen ? "eager" : "lazy"} decoding="async" />
                   </figure>
                 </li>
               ))}

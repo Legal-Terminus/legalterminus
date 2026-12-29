@@ -3734,6 +3734,44 @@ copied), and a new period's row is seeded from the latest earlier period (`lates
 - **EPF & ESI Sheet** (`epf_esi`): monthly, serial, key Name + Return Period, no default linked services;
   `step_done` picks the column's own word (Filed / Pending).
 
+## Website: hydrated prerender, deferred tags, Firebase on demand (#474, #475, #476, 2026-12-29)
+
+**Hydration (#474).** `Frontend/scripts/prerender.mjs` snapshots each public route in Chromium (#175).
+`main.jsx` now calls `hydrateRoot` when `#root` carries `data-prerendered="<this path>"`, and
+`createRoot` otherwise (the SPA fallback shell served for login, cart, unknown URLs, the 404 page and
+the dev server). A DOM snapshot is not React server output, so before capture the prerender reads
+React's fiber tree on `#root` and writes what React's server renderer would have written: `<!--$-->` …
+`<!--/$-->` around every `<Suspense>` boundary and `<!-- -->` between adjacent text nodes. A boundary
+whose lazy chunk has not arrived keeps its HTML on screen and hydrates when the chunk lands; a
+mismatch re-renders only that boundary. The snapshot must equal a visitor's first render:
+`utils/hydration.js` gives `isHydrating()` (true for the first page, false after the first
+navigation) for state the prerender captured after an effect (footer sections shown, page loader
+hidden, empty cart, the blog post body), and `IS_PRERENDER` (the prerender's user agent) stops
+timer-driven UI (rotating reviews, the floating contact button) so it is captured in its first state.
+Theme C's hero fit (`typography.js`, scope "all") is measured at 360 and 430 px in a separate tab and
+shipped as a phone-only CSS fallback for the inline `--lt-fit-size`, so a phone does not paint the
+1280 px size first; `fit()` turns transitions off while it measures (a reduced-motion transition
+made a refit read the old size). Known gap: the FAQ answers on three event-based pages nest `<div>` inside `<p>`
+(invalid HTML the parser rewrites), so they cannot hydrate: the prerender detects a block element
+inside `<p>` and leaves such a page unstamped, so it keeps its HTML for crawlers and renders from
+scratch as before.
+
+**Tags (#475).** GTM `GTM-K77S87GP`, the Google tag (`G-6PM135PT7Y`, with `AW-16532822973` as a
+second destination) and the Meta Pixel `803152188692328` keep their IDs and commands, queued inline
+in `index.html` at once; only their scripts are fetched later: on the first pointerdown, keydown,
+touchstart or scroll, or `requestIdleCallback` after `load` (3 s timeout), whichever is first. Same
+origins as before, so the CSP needs no change.
+
+**Firebase on demand (#476).** No public-page module imports Firebase statically. The Navbar loads
+it only when `utils/storedSignIn.js` finds a stored Firebase sign-in (IndexedDB
+`firebaseLocalStorageDb`, read without creating it) or on `lt-auth-change`; `ProCheckoutModal` is a
+lazy wrapper around `ProCheckoutModalBody`; `ProtectedRoute` is lazy; the Google redirect is finished
+at start-up only when `googleSignIn.js` marked the session before leaving.. Because start-up no longer
+initialises the Firebase app, every module gets Auth and Firestore through `utils/firebase.js`
+(`getFirebaseAuth()`, `getFirebaseDb()`), never a bare `getAuth()`; the checkout modal and
+`registerUser.js` were changed to match. `settleGoogleRedirect` clears the return mark only when this
+load came back with it, so a mark set during a slow settle is not lost.
+
 ## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
 
 **Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { IS_PRERENDER } from "../../utils/hydration";
 import "./Testimonials.css";
 import testimonialImg from "../../assets/testimonial.webp";
 import { THEME_C } from "../../utils/theme";
@@ -47,7 +48,7 @@ export default function Testimonials() {
   const active = DATA[activeIndex];
 
   useEffect(() => {
-    if (THEME_C) return undefined; // Theme C runs its own pausable timer below
+    if (THEME_C || IS_PRERENDER) return undefined; // Theme C runs its own pausable timer below
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % DATA.length);
     }, 4000);
@@ -63,7 +64,8 @@ export default function Testimonials() {
   // reduced-motion rule in theme.css.
   const paused = useRef(false);
   useEffect(() => {
-    if (!THEME_C) return undefined;
+    // #474: no rotation while prerendering: the snapshot shows the first review.
+    if (!THEME_C || IS_PRERENDER) return undefined;
     const timer = setInterval(() => {
       if (!paused.current) setActiveIndex((prev) => (prev + 1) % DATA.length);
     }, 4000);
@@ -93,7 +95,7 @@ export default function Testimonials() {
 
         <div className="tst-c__main">
           <div className="tst-c__media">
-            <img src={testimonialImg} alt="Legal consultation discussion" />
+            <img src={testimonialImg} alt="Legal consultation discussion" loading="lazy" decoding="async" />
           </div>
 
           <div className="tst-c__body">
@@ -122,7 +124,7 @@ export default function Testimonials() {
             <p className="tst-c__text" aria-live="polite">"{active.text}"</p>
 
             <div className="tst-c__user">
-              <img src={active.avatar} alt={active.name} />
+              <img src={active.avatar} alt={active.name} loading="lazy" decoding="async" />
               <div className="tst-c__who">
                 <h4>{active.name}</h4>
                 <span>{active.role}</span>
@@ -144,7 +146,7 @@ export default function Testimonials() {
             >
               {/* picture only: printing every reviewer's name here would add
                   words the page does not show today (E25-S02 content check) */}
-              <img src={item.avatar} alt={item.name} />
+              <img src={item.avatar} alt={item.name} loading="lazy" decoding="async" />
             </button>
           ))}
         </div>
@@ -166,7 +168,7 @@ export default function Testimonials() {
         {/* LEFT IMAGE */}
         <div className="Testimonials-image">
           <div className="image-wrapper">
-            <img src={testimonialImg} alt="Legal consultation discussion" />
+            <img src={testimonialImg} alt="Legal consultation discussion" loading="lazy" decoding="async" />
             <div className="image-overlay"></div>
           </div>
         </div>
@@ -187,7 +189,7 @@ export default function Testimonials() {
 
           <div className="Testimonials-user">
             <div className="avatar-ring">
-              <img src={active.avatar} alt={active.name} />
+              <img src={active.avatar} alt={active.name} loading="lazy" decoding="async" />
             </div>
             <div className="user-info">
               <h4>{active.name}</h4>
@@ -209,7 +211,7 @@ export default function Testimonials() {
               onClick={() => setActiveIndex(index)}
             >
               <div className="avatar-indicator"></div>
-              <img src={item.avatar} alt={item.name} />
+              <img src={item.avatar} alt={item.name} loading="lazy" decoding="async" />
             </button>
           ))}
         </div>

@@ -31,7 +31,7 @@ const HomeAboutExperiance = () => {
         {/* Left Image */}
         <div className="hae-images">
           <div className="hae-image hae-image--large">
-            <img src={Leftimg} alt="Legal consultation and compliance support" />
+            <img src={Leftimg} alt="Legal consultation and compliance support" loading="lazy" decoding="async" />
           </div>
         </div>
 

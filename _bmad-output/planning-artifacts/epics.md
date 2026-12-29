@@ -8751,3 +8751,43 @@ Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all
 - Left on purpose: MobileApp `tar` / `glob` / `minimatch` (19 high, 5 medium, dev only, under `@capacitor/cli` 8) clear only with `@capacitor/cli` 9.2.0, so they go with Capacitor 9 (#422). Backend `minimatch` under `nodemon` (dev) stays.
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `vite build`. `npm audit`: 0 critical/high in Portal, Frontend and backend.
 - User-visible: no.
+
+### Website page speed: hydrate the prerender, defer tag scripts, lighter home page (2026-12-29, #474, #475, #476) 🔄 In review
+
+From the December page-speed check (#425): every public page failed LCP and CLS on phones. **Why no
+new epic:** follow-up of "Hosting and Firestore cost" above (#433, #435), same site, same kind of
+work. Branch `perf/website-speed-2026-12-29`. Design: `architecture.md`, "Website: hydrated
+prerender, deferred tags, Firebase on demand".
+- **#474 hydrate:** `main.jsx` hydrates the prerendered HTML (`hydrateRoot`) instead of rebuilding
+  it; the fallback shell (login, cart, 404, dev) still renders from scratch. `prerender.mjs` writes
+  React's Suspense and text markers into the snapshot from the fiber tree, so the HTML hydrates.
+  Mismatches found by opening all 152 prerendered routes in Chromium and fixed: footer sections and
+  the About page sections (shown 500 ms after mount), the page loader (visible for 100 ms after
+  mount), the cart count (localStorage), the blog post body (loaded in an effect), the floating
+  contact button and the rotating reviews (timers, now still while prerendering), and Theme C's
+  hero fit (1280 px size painted on phones; also `typography.js` measured a refit through the
+  reduced-motion transition and left the blog heading overflowing). Footer logo: WebP at the same
+  proportions (15 KiB, was a 130 KiB PNG) with width/height; a navigation's loading gap holds the
+  footer below the fold. Left: three event-based pages whose FAQ answers nest `<div>` in `<p>`
+  are detected by the prerender and render from scratch as before (not hydrated).
+- **#475 tags:** GTM, the Google tag (GA4 + Ads) and the Meta Pixel keep their IDs; commands are
+  queued at once, scripts load on first interaction or browser idle after load (3 s at most). No
+  duplicate tag existed (one gtag loader, Ads is its second destination). No new CSP origin.
+- **#476 home:** client logos load only once their section is within 800 px of the screen
+  (`loading` lazy → eager; plain lazy left empty tiles scrolling into the strip). The doubled list
+  stays: the marquee scrolls by `scrollLeft` and wraps at half the width, and the copies are the same
+  files, fetched once. Testimonial and About images `loading="lazy"`, `decoding="async"`.
+  Firebase no longer loads on public pages: Navbar loads it only with a stored sign-in, the
+  checkout modal body and `ProtectedRoute` are lazy, the Google redirect is finished only on the
+  return from Google. Home requests 324 → 68. Start-up no longer initialises Firebase, so the
+  checkout modal and `registerUser.js` now use `getFirebaseAuth()` instead of a bare `getAuth()`
+  (found by the e2e suite: Buy Now crashed the page); the Google return mark is cleared only by the
+  load that came back with it.
+- Lighthouse mobile, local build with `firebase.json`'s headers, median of 3, run before/after in
+  turn: home LCP 15.2 → 3.4 s, CLS 1.08 → 0.02; GST page 18.6 → 2.2 s, 1.00 → 0.02; blog 10.2 →
+  4.0 s, 1.04 → 0; post 12.0 → 3.9 s, 1.04 → 0; contact 14.0 → 1.8 s, 1.04 → 0. Home transfer
+  3.7 → 1.5 MB. TBT did not improve (hydration and the tags still run in its window; noisy).
+- Risks / open items: GA4, Ads and Meta page views to be confirmed in their consoles on QA; the
+  cart/checkout modal now fetches its code on first open. Blog posts whose featured image has no
+  dimensions still shift (29 of 73 posts over 0.1, up to about 0.23, in a headless check). Not done: self-hosting the five
+  `randomuser.me` portraits. User-visible: no.

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isHydrating } from "./hydration.js";
 
 /**
  * The website cart (#244): services chosen to be paid for together, in ONE
@@ -162,7 +163,9 @@ export function clearCart() {
 
 /** The cart, kept current across components and other tabs. */
 export function useCart() {
-  const [lines, setLines] = useState(() => (typeof window === "undefined" ? [] : getCart()));
+  // #474: while hydrating, start from the prerendered (empty) cart; the effect
+  // below reads the stored one straight after.
+  const [lines, setLines] = useState(() => (typeof window === "undefined" || isHydrating() ? [] : getCart()));
   useEffect(() => {
     const refresh = () => setLines(getCart());
     const onStorage = (e) => { if (e.key === KEY) refresh(); };

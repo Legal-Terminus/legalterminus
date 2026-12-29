@@ -15,7 +15,7 @@
  * Usage (after a successful Firebase sign-in/sign-up):
  *   await registerUser(firebaseUser, { provider: 'google', fullName });
  */
-import { getAuth } from "firebase/auth";
+import { getFirebaseAuth } from "./firebase";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -27,7 +27,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
  */
 export async function registerUser(user, profile = {}) {
   try {
-    const current = user ?? getAuth().currentUser;
+    const current = user ?? getFirebaseAuth().currentUser;
     if (!current) return null;
 
     const idToken = await current.getIdToken();

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import "./FloatIcon.css";
+import { IS_PRERENDER } from "../../utils/hydration";
 
 const FloatIcon = () => {
   const [open, setOpen] = useState(false);
@@ -7,7 +8,8 @@ const FloatIcon = () => {
 
   /* AUTO OPEN / CLOSE EVERY 3 SECONDS */
   useEffect(() => {
-    if (userInteracted) return;
+    // #474: not while prerendering, so the snapshot is always the closed state.
+    if (userInteracted || IS_PRERENDER) return;
 
     const interval = setInterval(() => {
       setOpen(prev => !prev);

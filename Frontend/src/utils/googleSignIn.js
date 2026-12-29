@@ -166,7 +166,10 @@ async function settleGoogleRedirect(auth) {
     const message = googleSignInMessage(err?.code);
     if (message) session.set(ERROR_KEY, message);
   } finally {
-    session.remove(RETURN_KEY);
+    // Only clear the mark this page load came back with. A load that was not a
+    // return must not clear a mark set since (a quick click on the Google
+    // button while getRedirectResult was still settling).
+    if (returning) session.remove(RETURN_KEY);
   }
 }
 

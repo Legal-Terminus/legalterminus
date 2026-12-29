@@ -11,7 +11,7 @@
  * headless Chromium, and write the fully-rendered HTML to
  * `dist/<route>/index.html`. Firebase Hosting serves an exact file match BEFORE
  * the SPA rewrite, so crawlers get real HTML and users still get the SPA
- * (React hydrates over the snapshot on load).
+ * (#474: React hydrates the snapshot on load; see the markers written below).
  *
  * CONSTRAINT: this changes no page component and no content — it only captures
  * what the app already renders.
@@ -111,8 +111,10 @@ async function snapshot(context, route) {
       // unchanged) would inject a SECOND copy when a real visitor's browser runs it.
       // The original bootstrap has no `src` attribute (it's inline code), so this
       // selector can only ever match the dynamically-injected duplicate.
+      // #475: the Google tag (gtag/js) is injected the same way now, by the
+      // deferred loader in index.html.
       document.head
-        .querySelectorAll('script[src^="https://www.googletagmanager.com/gtm.js"]')
+        .querySelectorAll('script[src^="https://www.googletagmanager.com/gtm.js"], script[src^="https://www.googletagmanager.com/gtag/js"]')
         .forEach((el) => el.remove());
 
       // Same self-injection problem, same fix, for the Meta Pixel's fbevents.js.
@@ -120,6 +122,147 @@ async function snapshot(context, route) {
         .querySelectorAll('script[src^="https://connect.facebook.net/"]')
         .forEach((el) => el.remove());
     });
+
+    // #474: Theme C fits the Home hero's two lines (and the blog banner heading)
+    // to the screen width at run time (src/theme/typography.js, scope "all"),
+    // writing the size into an inline `--lt-fit-size`. The snapshot is taken at
+    // 1280px, so a phone first painted the desktop size and then jumped when the
+    // script refitted it (CLS 0.26 on Home). The fitted size is proportional to
+    // the width available: measure it at two phone widths, and let the snapshot's
+    // inline value fall back to that formula on phones. The script still writes
+    // the exact value when it runs; desktop keeps the snapshot's own value.
+    // A route opened through the SPA fallback starts from the prerendered Home
+    // page, whose phone rule would otherwise be carried into this snapshot.
+    const fitted = await page.evaluate(() => {
+      document.head.querySelectorAll('style[data-lt-fit-phone]').forEach((el) => el.remove());
+      return document.querySelectorAll('[data-lt-line="all"]').length;
+    });
+    if (fitted) {
+      // Measured in a separate tab: resizing this one would leave width-dependent
+      // state behind in the snapshot, and the markup would no longer hydrate.
+      const sizes = async (width) => {
+        const probe = await context.newPage();
+        try {
+          await probe.setViewportSize({ width, height: 900 });
+          await probe.goto(`http://localhost:${PORT}${route}`, { waitUntil: 'load', timeout: NAV_TIMEOUT });
+          await probe.waitForFunction(() => document.querySelector('[data-lt-line="all"]'), { timeout: NAV_TIMEOUT });
+          await probe.waitForTimeout(800);
+          return await probe.evaluate(() => [...document.querySelectorAll('[data-lt-line="all"]')].map((el) => ({
+            selector: '.' + [...el.classList].join('.'),
+            px: parseFloat(el.style.getPropertyValue('--lt-fit-size')),
+          })));
+        } catch {
+          return [];
+        } finally {
+          await probe.close();
+        }
+      };
+      const narrow = await sizes(360);
+      const wide = await sizes(430);
+      // No rule where a phone cannot fit the line at all (it wraps there instead).
+      await page.evaluate(({ narrow, wide }) => {
+        const css = [];
+        document.querySelectorAll('[data-lt-line="all"]').forEach((el, i) => {
+          const n = narrow[i], w = wide[i];
+          const desktop = parseFloat(el.style.getPropertyValue('--lt-fit-size'));
+          if (!n || !w || n.selector !== w.selector || n.selector === '.' || !(n.px > 0 && w.px > 0 && desktop > 0)) {
+            // No usable measurement (e.g. the line fits at its normal size on a
+            // desktop): ship it unfitted, as a fresh render would be, and let the
+            // script fit it for the visitor's width.
+            el.removeAttribute('data-lt-line');
+            el.removeAttribute('data-lt-fit');
+            el.style.removeProperty('--lt-fit-size');
+            if (!el.getAttribute('style')) el.removeAttribute('style');
+            return;
+          }
+          const perVw = (w.px - n.px) / (430 - 360);          // px per 1px of viewport
+          const offset = n.px - perVw * 360;
+          el.style.setProperty('--lt-fit-size', `var(--lt-fit-phone, ${desktop}px)`);
+          css.push(`html.theme-c #root ${n.selector}[data-lt-line="all"]{--lt-fit-phone:min(calc(${perVw.toFixed(5)} * 100vw + ${offset.toFixed(2)}px), ${desktop}px)}`);
+        });
+        if (css.length) {
+          const style = document.createElement('style');
+          style.setAttribute('data-lt-fit-phone', '');
+          style.textContent = `@media (max-width: 767px){${css.join('')}}`;
+          document.head.appendChild(style);
+        }
+      }, { narrow, wide });
+    }
+
+    // #474: make the snapshot hydratable. The browser now HYDRATES this HTML
+    // (main.jsx, hydrateRoot) instead of replacing it, and React can only adopt
+    // markup that looks like its own server output. A snapshot of the live DOM
+    // lacks two things React's server renderer writes:
+    //   - `<!--$-->` … `<!--/$-->` around every <Suspense> boundary. Without them
+    //     hydration fails at the first boundary and the page is rebuilt anyway.
+    //     With them, a boundary whose chunk has not arrived yet keeps its HTML on
+    //     screen and is hydrated when the chunk lands.
+    //   - `<!-- -->` between two adjacent text nodes, which the HTML parser would
+    //     otherwise merge into one.
+    // React's own fiber tree (on #root) says where the boundaries are. Read it
+    // here, at build time, and write the markers into the DOM before capture.
+    // `data-prerendered` names the route, so a page served this file for some
+    // other URL (the SPA fallback) renders from scratch instead.
+    const marked = await page.evaluate(() => {
+      const container = document.getElementById('root');
+      const key = Object.keys(container).find((k) => k.startsWith('__reactContainer$'));
+      if (!key) return { ok: false, reason: 'no React root on #root' };
+      const HOST = 5, TEXT = 6, PORTAL = 4, HOISTABLE = 26, SUSPENSE = 13;
+      const stats = { boundaries: 0, separators: 0, fallbacks: 0 };
+
+      // The children of one DOM parent, in order: its DOM nodes plus the marker
+      // comments to place among them.
+      const collect = (fiber, out) => {
+        for (let f = fiber; f; f = f.sibling) {
+          if (f.tag === HOST || f.tag === TEXT) out.push({ fiber: f, node: f.stateNode });
+          else if (f.tag === PORTAL || f.tag === HOISTABLE) continue; // rendered elsewhere
+          else if (f.tag === SUSPENSE) {
+            if (f.memoizedState !== null) stats.fallbacks++; // still showing its fallback
+            stats.boundaries++;
+            out.push({ comment: '$' });
+            collect(f.child, out);
+            out.push({ comment: '/$' });
+          } else collect(f.child, out);
+        }
+        return out;
+      };
+
+      const place = (parent, firstChild) => {
+        let last = null; // last node placed, in DOM order
+        let prevText = false;
+        for (const t of collect(firstChild, [])) {
+          if (t.comment !== undefined) {
+            const c = document.createComment(t.comment);
+            parent.insertBefore(c, last ? last.nextSibling : parent.firstChild);
+            last = c;
+            prevText = false;
+            continue;
+          }
+          const isText = t.fiber.tag === TEXT;
+          if (isText && prevText) {
+            parent.insertBefore(document.createComment(' '), t.node);
+            stats.separators++;
+          }
+          last = t.node;
+          prevText = isText;
+          if (!isText) place(t.node, t.fiber.child);
+        }
+      };
+
+      const hostRoot = container[key].stateNode.current; // the committed tree
+      place(container, hostRoot.child);
+      // A block element inside <p> is invalid HTML: React builds it with DOM
+      // calls, but the HTML parser closes the <p> early when reading the file,
+      // so the markup can never hydrate. Such a page (three FAQ pages) keeps
+      // its HTML for crawlers and is rendered from scratch, as before #474.
+      const BLOCK = 'address,article,aside,blockquote,details,div,dl,fieldset,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,main,nav,ol,p,pre,section,table,ul';
+      stats.invalidNesting = container.querySelectorAll(BLOCK.split(',').map((t) => `p ${t}`).join(',')).length;
+      if (!stats.invalidNesting) container.setAttribute('data-prerendered', location.pathname);
+      return { ok: true, ...stats };
+    });
+    if (!marked.ok) return { route, ok: false, reason: marked.reason };
+    if (marked.fallbacks) return { route, ok: false, reason: `${marked.fallbacks} Suspense boundary(ies) still loading` };
+    if (marked.invalidNesting) console.log(`[prerender] ${route}: block element inside <p>; served for crawlers, not hydrated`);
 
     const html = await page.content();
 
@@ -219,7 +362,7 @@ async function main() {
         // above — see the comment there for why these selectors only ever
         // match the dynamically-injected duplicate.
         document.head
-          .querySelectorAll('script[src^="https://www.googletagmanager.com/gtm.js"]')
+          .querySelectorAll('script[src^="https://www.googletagmanager.com/gtm.js"], script[src^="https://www.googletagmanager.com/gtag/js"]')
           .forEach((el) => el.remove());
         document.head
           .querySelectorAll('script[src^="https://connect.facebook.net/"]')

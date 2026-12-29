@@ -1,13 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <!-- Google Tag Manager - DO NOT REMOVE -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-K77S87GP');</script>
-    <!-- End Google Tag Manager -->
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -21,30 +14,55 @@
     <link rel="dns-prefetch" href="https://images.unsplash.com" />
     <link rel="dns-prefetch" href="https://corpbiz.io" />
 
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-6PM135PT7Y"></script>
+    <!-- Google Tag Manager, Google tag (GA4 + Google Ads) and Meta Pixel - DO NOT REMOVE.
+         #475: the same three tags with the same IDs, but their scripts are fetched
+         only once the page is usable: on the visitor's first tap, key or scroll, or
+         when the browser is idle after the load event (at most 3 s after it),
+         whichever comes first. The commands below are queued at once, so every
+         page view is still counted when the scripts arrive. -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
+      // Google Tag Manager (GTM-K77S87GP): the start event its snippet pushes.
+      dataLayer.push({'gtm.start': new Date().getTime(), event: 'gtm.js'});
+      // Google tag: GA4, with Google Ads as a second destination of the same tag.
       gtag('js', new Date());
-
       gtag('config', 'G-6PM135PT7Y');
-      // Google Ads shares the one tag above — a second destination, not a second loader.
       gtag('config', 'AW-16532822973');
-    </script>
-
-    <!-- Meta Pixel Code -->
-    <script>
-      !function(f,b,e,v,n,t,s)
-      {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+      // Meta Pixel: the standard queue, filled now, sent when fbevents.js loads.
+      !function(f){if(f.fbq)return;var n=f.fbq=function(){n.callMethod?
       n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-      if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-      n.queue=[];t=b.createElement(e);t.async=!0;
-      t.src=v;s=b.getElementsByTagName(e)[0];
-      s.parentNode.insertBefore(t,s)}(window, document,'script',
-      'https://connect.facebook.net/en_US/fbevents.js');
+      if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[]}(window);
       fbq('init', '803152188692328');
       fbq('track', 'PageView');
+
+      (function (w, d) {
+        var SCRIPTS = [
+          'https://www.googletagmanager.com/gtm.js?id=GTM-K77S87GP',
+          'https://www.googletagmanager.com/gtag/js?id=G-6PM135PT7Y',
+          'https://connect.facebook.net/en_US/fbevents.js'
+        ];
+        var EVENTS = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
+        var loaded = false;
+        function loadTags() {
+          if (loaded) return;
+          loaded = true;
+          EVENTS.forEach(function (e) { w.removeEventListener(e, loadTags, true); });
+          SCRIPTS.forEach(function (src) {
+            var s = d.createElement('script');
+            s.async = true;
+            s.src = src;
+            d.head.appendChild(s);
+          });
+        }
+        EVENTS.forEach(function (e) { w.addEventListener(e, loadTags, { capture: true, passive: true }); });
+        function whenIdle() {
+          if ('requestIdleCallback' in w) w.requestIdleCallback(loadTags, { timeout: 3000 });
+          else setTimeout(loadTags, 3000);
+        }
+        if (d.readyState === 'complete') whenIdle();
+        else w.addEventListener('load', whenIdle);
+      })(window, document);
     </script>
     <noscript><img height="1" width="1" style="display:none"
       src="https://www.facebook.com/tr?id=803152188692328&ev=PageView&noscript=1"

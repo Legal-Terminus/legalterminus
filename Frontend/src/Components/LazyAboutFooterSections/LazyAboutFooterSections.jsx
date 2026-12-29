@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { isHydrating } from "../../utils/hydration";
 
 // Use the same generic testimonial sections shown on the service pages
 const PvtltdTestimonial = React.lazy(() =>
@@ -15,7 +16,8 @@ const PvtltdVideoTestimonial = React.lazy(() =>
  * or after an initial delay, preventing page load blocking.
  */
 function LazyAboutFooterSections() {
-  const [shouldRender, setShouldRender] = useState(false);
+  // #474: already in the prerendered HTML; hydrate it in place.
+  const [shouldRender, setShouldRender] = useState(isHydrating);
   const containerRef = useRef(null);
 
   useEffect(() => {
