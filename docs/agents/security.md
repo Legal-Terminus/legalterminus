@@ -46,8 +46,9 @@
 
 ### 6a. Content-Security-Policy (LT #423)
 - The website and the Portal share ONE policy, set as a Hosting header on `**` in `firebase.json` and `firebase.qa.json` (keep the two identical except the `Reporting-Endpoints` host). The Portal's Cloud Run responses get it too; the mobile apps load their bundled Portal and do not.
-- It runs as `Content-Security-Policy-Report-Only`. Violations are logged by `POST /api/public/csp-report` — in Cloud Logging, service `legal-terminus-api`, filter `jsonPayload.csp.directive:*`.
-- **Before enforcing** (renaming the header to `Content-Security-Policy`): a week of reports from production with no violation that a real page needs; add each legitimate origin to the right directive, never `*` or a bare `https:` outside `img-src`. Enforce on QA first.
+- It is **enforced** (`Content-Security-Policy`) since 2026-12-29, after 17 days of report-only data; the browser blocks anything not listed. Violations are still logged by `POST /api/public/csp-report` — in Cloud Logging, service `legal-terminus-api`, filter `jsonPayload.csp.directive:*`; `disposition` is `enforce` (blocked) or `report`.
+- Add each legitimate origin to the right directive, never `*` or a bare `https:` outside `img-src`; for a public CDN (cdnjs, unpkg, jsdelivr) list the library's path, never the whole host. The policy carries both QA and production hosts (website API base, Portal API Cloud Run URL, Firebase auth domain), so the two files stay identical.
+- **Blocked on purpose:** the two Meta Conversions API Gateway hosts (`mpc2-prod-21-is5qnl632q-uc.a.run.app`, `e5-…ecs.us-east-2.on.aws`); their owner is unknown. The `//` comment above the header in both Hosting files says so (firebase-tools reads them as CJSON, so comments are allowed there).
 - A new third-party script, frame, font or API call (including a tag added in Google Tag Manager) needs its origin in the policy.
 
 ### 7. Secrets & keys

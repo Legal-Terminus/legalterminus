@@ -3801,9 +3801,20 @@ and re-read, not how much data there is.
 One policy for the website and the Portal, as a Firebase Hosting header on `**` (`firebase.json`,
 `firebase.qa.json`; Hosting adds it to the Portal's Cloud Run responses too). It ships as
 `Content-Security-Policy-Report-Only` with `report-uri` and `report-to` → `POST /api/public/csp-report`, a
-public, log-only sink (per-IP limit, 16 KB, URLs reduced to origin + path). Enforcement is a later,
-separate change after a week of production reports. The mobile apps load their bundled Portal and are not
-covered. Rules for adding origins: `docs/agents/security.md` §6a.
+public, log-only sink (per-IP limit, 16 KB, URLs reduced to origin + path). The mobile apps load their
+bundled Portal and are not covered. Rules for adding origins: `docs/agents/security.md` §6a.
+
+**Enforced from 2026-12-29 (#423).** After 17 days of report-only data (11,638 reports) the header is
+`Content-Security-Policy`; `report-uri` / `report-to` stay, so blocked requests are still logged
+(`disposition: enforce`). The policy lists the hosts the builds really call: the website's API base
+(`legal-terminus-web.web.app`, `legal-terminus-qa.web.app`) and the Portal's production API Cloud Run URL,
+because those builds use absolute API URLs rather than the same-origin `/api` rewrite. Both environments'
+hosts are in both files, so the files stay identical. Public CDNs (the `/tools/*.html` PDF tools) are
+allowed by library path, not by host. `'unsafe-eval'` is not allowed.
+The two Meta Conversions API Gateway hosts seen in the reports
+(`mpc2-prod-21-is5qnl632q-uc.a.run.app`, `e5-cce25cf3b4a5476fbb3aaa2312efbe1a.ecs.us-east-2.on.aws`) are
+deliberately left out and stay blocked, because their owner is unknown (decision for lt.40); the Meta pixel
+itself still loads and reports to `www.facebook.com`.
 
 ## Runtime service accounts and Secret Manager (#415, 2026-12-29)
 
