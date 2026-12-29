@@ -73,6 +73,11 @@ env:
   REGION: asia-south2
   SERVICE_NAME: legal-terminus-api
   PORTAL_SERVICE_NAME: legal-terminal-portal
+  # #415: each Cloud Run service runs as its own service account, with only the
+  # roles it needs (scripts/ops/415-hardening.sh, run by a project Owner). Not the
+  # default compute account, which holds Editor on the whole project.
+  API_RUNTIME_SA: lt-api-run@legal-terminus-web.iam.gserviceaccount.com
+  PORTAL_RUNTIME_SA: lt-portal-run@legal-terminus-web.iam.gserviceaccount.com
   GAR_REPO: legal-terminus-qa
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -230,21 +235,25 @@ jobs:
             --cpu=1 \
             --set-env-vars="NODE_ENV=production" \
             --set-env-vars="FIREBASE_PROJECT_ID=${{ secrets.BACKEND_FIREBASE_PROJECT_ID }}" \
-            --set-env-vars="FIREBASE_PRIVATE_KEY_ID=${{ secrets.BACKEND_FIREBASE_PRIVATE_KEY_ID }}" \
-            --set-env-vars="FIREBASE_CLIENT_EMAIL=${{ secrets.BACKEND_FIREBASE_CLIENT_EMAIL }}" \
-            --set-env-vars="FIREBASE_CLIENT_ID=${{ secrets.BACKEND_FIREBASE_CLIENT_ID }}" \
-            --set-env-vars="FIREBASE_CLIENT_CERT_URL=${{ secrets.BACKEND_FIREBASE_CLIENT_CERT_URL }}" \
-            --set-env-vars="^||^FIREBASE_PRIVATE_KEY=${{ secrets.BACKEND_FIREBASE_PRIVATE_KEY }}" \
             --set-env-vars="RAZORPAY_KEY_ID=${{ secrets.RAZORPAY_KEY_ID }}" \
-            --set-env-vars="RAZORPAY_KEY_SECRET=${{ secrets.RAZORPAY_KEY_SECRET }}" \
-            --set-env-vars="RAZORPAY_WEBHOOK_SECRET=${{ secrets.RAZORPAY_WEBHOOK_SECRET }}" \
             --set-env-vars="FRONTEND_URL=${{ secrets.BACKEND_FRONTEND_URL }}" \
             --set-env-vars="GMAIL_USER=${{ secrets.BACKEND_GMAIL_USER }}" \
-            --set-env-vars="^||^GMAIL_APP_PASSWORD=${{ secrets.BACKEND_GMAIL_APP_PASSWORD }}" \
             --set-env-vars="EMAIL_FROM=${{ secrets.BACKEND_EMAIL_FROM }}" \
             --set-env-vars="CONTACT_LEADS_EMAIL=${{ vars.CONTACT_LEADS_EMAIL || 'noreply@legalterminus.com' }}" \
             --set-env-vars="SCHEDULER_SA_EMAIL=lt-scheduler@legal-terminus-web.iam.gserviceaccount.com" \
+            --service-account=${{ env.API_RUNTIME_SA }} \
+            --set-secrets="RAZORPAY_KEY_SECRET=lt-razorpay-key-secret:latest,RAZORPAY_WEBHOOK_SECRET=lt-razorpay-webhook-secret:latest,GMAIL_APP_PASSWORD=lt-gmail-app-password:latest" \
             --project=${{ secrets.FIREBASE_QA_PROJECT_ID }}
+
+          # #415: no service-account key any more. The API signs in to Firebase,
+          # Firestore and Storage as API_RUNTIME_SA (Application Default
+          # Credentials), and the three secrets come from Secret Manager, read by
+          # that account alone when the revision starts. A secret is rotated by
+          # adding a version in Secret Manager and redeploying — the GitHub
+          # secrets RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET and
+          # BACKEND_GMAIL_APP_PASSWORD are no longer read. --set-secrets, like
+          # --set-env-vars, REPLACES the whole list: a secret this service needs
+          # must be named here.
 
           # SCHEDULER_SA_EMAIL is not a secret: it names the service account the
           # Cloud Scheduler job "lt-gst-returns-daily" signs its calls as. The API
@@ -322,6 +331,7 @@ jobs:
         run: |
           gcloud run deploy ${{ env.PORTAL_SERVICE_NAME }} \
             --image=${{ env.REGION }}-docker.pkg.dev/${{ secrets.FIREBASE_QA_PROJECT_ID }}/${{ env.GAR_REPO }}/portal:${{ github.sha }} \
+            --service-account=${{ env.PORTAL_RUNTIME_SA }} \
             --region=${{ env.REGION }} \
             --platform=managed \
             --allow-unauthenticated \

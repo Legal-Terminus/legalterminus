@@ -1,6 +1,6 @@
 // firebase-admin 14 removed the legacy `admin.*` namespace (#422): every API
 // comes from its modular entry point.
-import { initializeApp, getApps, getApp, cert } from "firebase-admin/app";
+import { initializeApp, getApps, getApp, cert, applicationDefault } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getStorage } from "firebase-admin/storage";
@@ -8,6 +8,7 @@ import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
 import { logger } from "./logger.js";
+import { credentialSource } from "./firebaseCredential.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,29 +17,17 @@ dotenv.config({ path: path.join(__dirname, "../../.env.qa") });
 dotenv.config({ path: path.join(__dirname, "../../.env") });
 
 /**
- * Initialize Firebase Admin SDK
- * Uses FIREBASE_* environment variables from .env.qa
+ * Initialize Firebase Admin SDK.
+ * #415: on Cloud Run, Application Default Credentials (the service's own runtime
+ * account); a FIREBASE_PRIVATE_KEY key only for local development or a rollback.
+ * See firebaseCredential.js.
  */
 const initializeFirebase = () => {
   if (getApps().length === 0) {
-    const serviceAccount = {
-      type: "service_account",
-      project_id: process.env.FIREBASE_PROJECT_ID,
-      private_key_id: process.env.FIREBASE_PRIVATE_KEY_ID,
-      private_key: process.env.FIREBASE_PRIVATE_KEY
-        ? process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n")
-        : undefined,
-      client_email: process.env.FIREBASE_CLIENT_EMAIL,
-      client_id: process.env.FIREBASE_CLIENT_ID,
-      auth_uri: "https://accounts.google.com/o/oauth2/auth",
-      token_uri: "https://oauth2.googleapis.com/token",
-      auth_provider_x509_cert_url:
-        "https://www.googleapis.com/oauth2/v1/certs",
-      client_x509_cert_url: process.env.FIREBASE_CLIENT_CERT_URL,
-    };
+    const source = credentialSource(process.env);
 
     initializeApp({
-      credential: cert(serviceAccount),
+      credential: source.mode === "key" ? cert(source.serviceAccount) : applicationDefault(),
       projectId: process.env.FIREBASE_PROJECT_ID,
       // Storage bucket for document uploads (E-05). Prefer the explicit env value;
       // this project uses the newer *.firebasestorage.app naming, so fall back to
@@ -48,7 +37,7 @@ const initializeFirebase = () => {
         (process.env.FIREBASE_PROJECT_ID ? `${process.env.FIREBASE_PROJECT_ID}.firebasestorage.app` : undefined),
     });
 
-    logger.info("✅ Firebase Admin SDK initialized");
+    logger.info({ credential: source.mode }, "✅ Firebase Admin SDK initialized");
   }
 };
 
