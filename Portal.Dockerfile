@@ -62,19 +62,12 @@ FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6
 
 WORKDIR /app
 
-# Create package.json for runtime
-RUN cat > package.json << 'EOF'
-{
-  "type": "module",
-  "dependencies": {
-    "express": "^4.19.2",
-    "compression": "^1.8.1"
-  }
-}
-EOF
-
-# Install express
-RUN npm install --omit=dev
+# Runtime dependencies of server.js (express, compression) come from the committed
+# manifest and lockfile in Portal/server/, so every build installs exactly the
+# reviewed versions with integrity checks. npm ci fails if the two disagree;
+# --ignore-scripts because none of these packages needs an install script (#470).
+COPY Portal/server/package.json Portal/server/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
 
 # Copy built Portal from builder (build now runs in /app/Portal)
 COPY --from=builder /app/Portal/dist ./dist

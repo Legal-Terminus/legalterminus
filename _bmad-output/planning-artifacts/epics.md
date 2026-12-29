@@ -8751,3 +8751,24 @@ Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all
 - Left on purpose: MobileApp `tar` / `glob` / `minimatch` (19 high, 5 medium, dev only, under `@capacitor/cli` 8) clear only with `@capacitor/cli` 9.2.0, so they go with Capacitor 9 (#422). Backend `minimatch` under `nodemon` (dev) stays.
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `vite build`. `npm audit`: 0 critical/high in Portal, Frontend and backend.
 - User-visible: no.
+
+### Supply chain: lockfile installs in the Docker images; firebase-tools pinned (2026-12-29, #470 #471)
+
+Branch `chore/supply-chain-470-471`. Found in the December supply-chain check (#425).
+- **#470 Portal image.** The runtime stage no longer writes its own `package.json` and runs `npm install`.
+  The static server's dependencies (express 4.22.3, compression 1.8.2, same majors as before) are in
+  `Portal/server/package.json` + `package-lock.json`; `Portal.Dockerfile` copies both and runs
+  `npm ci --omit=dev --ignore-scripts`. `/Portal/server` added to `.github/dependabot.yml`.
+- **#470 backend image.** `Dockerfile` runs `npm ci --omit=dev --ignore-scripts`. The only install scripts
+  in the tree are `@firebase/util`, `protobufjs` and `fsevents` (macOS); none is needed at runtime.
+  `sharp` 0.35 has no install script and uses its prebuilt `@img/sharp-linuxmusl-*` packages.
+- **#471.** Every `npm install -g firebase-tools` in `deploy-qa.yml`, `deploy-production.yml` and
+  `deploy-website-content.yml` is now `firebase-tools@15.40.0 --ignore-scripts` (latest 15.x; major 15
+  kept for multi-database support). Dependabot does not see versions in a `run:` line: bump by hand.
+- Checks: Docker was not available on the developer Mac, so the image steps were run by hand in temporary
+  copies on Node 26: Portal runtime `npm ci` + `node server.js` serves `index.html` gzip-compressed and
+  `/health`; backend `npm ci --omit=dev --ignore-scripts` + `node backend/src/server.js` (dummy
+  credentials) answers `/health` 200; a `package.json`/lockfile mismatch fails `npm ci`;
+  `firebase-tools@15.40.0` installed with `--ignore-scripts` runs `firebase --version`.
+- Risks / open items: the images themselves (alpine, musl `sharp`) are first built by the next QA deploy.
+- User-visible: no.

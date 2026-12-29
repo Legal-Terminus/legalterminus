@@ -16,8 +16,14 @@ WORKDIR /app
 # Install backend deps at /app (not /app/backend) so node_modules sits at
 # /app/node_modules — reachable by Node's upward resolution from BOTH
 # /app/backend/src/* and /app/shared/* (the shared modules import `xstate`).
+# npm ci installs exactly backend/package-lock.json and fails if it disagrees with
+# package.json. --ignore-scripts: the only install scripts in the tree are
+# @firebase/util (postinstall config file), protobufjs (version check) and
+# fsevents (macOS only); none is needed at runtime. sharp ships prebuilt
+# @img/sharp-linuxmusl-* binaries as optional dependencies and has no install
+# script (#470).
 COPY backend/package*.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 
 COPY backend/src ./backend/src
 COPY backend/uploads ./backend/uploads
