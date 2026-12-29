@@ -77,7 +77,7 @@ const AflZolvitPremium = () => {
                   ITR DEADLINES – 31 JULY (non-audit) / 31 OCTOBER (audit). Belated return = Section 234F penalty (₹5,000 / ₹1,000) + interest under Sections 234A/B/C.
                 </li>
                 <li className="opczp-note-item">
-                  AUDIT REGIMES – TWO SEPARATE TRIGGERS: STATUTORY AUDIT (LLP Act) when TURNOVER > ₹40 LAKH or CONTRIBUTION > ₹25 LAKH (EITHER). TAX AUDIT (Section 44AB) when turnover > ₹1 CRORE. Our SUPREME tier is built specifically for AUDITED LLPs (statutory audit) under ₹1 CRORE turnover. Tax-audit-applicable LLPs (> ₹1 crore) are quoted separately as a custom engagement.
+                  AUDIT REGIMES – TWO SEPARATE TRIGGERS: STATUTORY AUDIT (LLP Act) when TURNOVER &gt; ₹40 LAKH or CONTRIBUTION &gt; ₹25 LAKH (EITHER). TAX AUDIT (Section 44AB) when turnover &gt; ₹1 CRORE. Our SUPREME tier is built specifically for AUDITED LLPs (statutory audit) under ₹1 CRORE turnover. Tax-audit-applicable LLPs (&gt; ₹1 crore) are quoted separately as a custom engagement.
                 </li>
                 <li className="opczp-note-item">
                   AUDIT FEE – SEPARATE FROM OUR PLAN – For Supreme tier (audited LLPs under ₹1 Cr T/o), the statutory CA's audit fee is BILLED DIRECTLY by the CA to your LLP. You agree the fee directly with the CA. LT coordinates + facilitates but does NOT mark up the audit fee. Industry-standard audit independence practice. Typical statutory audit fee range: ₹10,000 – ₹30,000 for LLPs under ₹1 Cr turnover.

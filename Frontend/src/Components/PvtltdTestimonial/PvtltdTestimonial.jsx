@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import "./PvtltdTestimonial.css";
+import { IS_PRERENDER } from "../../utils/hydration";
 
 const GOOGLE_REVIEW_URL = "https://search.google.com/local/writereview?placeid=ChIJPRyfyn0JGToRBpcyAzX97Hk";
 
@@ -144,7 +145,8 @@ const GoogleTestimonials = () => {
   const goPrev = () => setActive((i) => wrap(i - 1, n));
 
   useEffect(() => {
-    if (isPaused) return;
+    // #474: no rotation while prerendering: the snapshot shows the first card.
+    if (isPaused || IS_PRERENDER) return;
     const id = setInterval(() => setActive((i) => wrap(i + 1, n)), 1200);
     return () => clearInterval(id);
   }, [isPaused]);

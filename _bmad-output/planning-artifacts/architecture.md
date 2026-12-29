@@ -1435,13 +1435,17 @@ SMTP_PASS=
 SMTP_FROM=noreply@legalterminus.com
 ```
 
-**Cloud Run** — secrets set via `gcloud run services update` or the Cloud Console:
-```
-FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY,
-SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
-```
+**Cloud Run** (since #415, 2026-12-29) — the deploy workflows set everything; a
+value added in the console lasts only until the next deploy:
+- plain settings with `--set-env-vars` (project id, URLs, `GMAIL_USER`, `RAZORPAY_KEY_ID`, …);
+- secrets with `--set-secrets` from **Secret Manager** — `RAZORPAY_KEY_SECRET`,
+  `RAZORPAY_WEBHOOK_SECRET`, and on production `GMAIL_APP_PASSWORD`;
+- **no service-account key.** Each service runs as its own runtime account and the
+  Admin SDK uses Application Default Credentials (`backend/src/config/firebaseCredential.js`).
+  A `FIREBASE_PRIVATE_KEY` in `backend/.env` still works for local development.
 
-Firebase credentials (`FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) are sourced from a **Service Account key** — or better, use **Workload Identity Federation** on Cloud Run to avoid key management entirely.
+Design, role table and the Owner script: "Runtime service accounts and Secret Manager
+(#415, 2026-12-29)" below.
 
 ### 9.4 CI/CD
 
@@ -3734,6 +3738,49 @@ copied), and a new period's row is seeded from the latest earlier period (`lates
 - **EPF & ESI Sheet** (`epf_esi`): monthly, serial, key Name + Return Period, no default linked services;
   `step_done` picks the column's own word (Filed / Pending).
 
+## Website: hydrated prerender, deferred tags, Firebase on demand (#474, #475, #476, 2026-12-29)
+
+**Hydration (#474).** `Frontend/scripts/prerender.mjs` snapshots each public route in Chromium (#175).
+`main.jsx` now calls `hydrateRoot` when `#root` carries `data-prerendered="<this path>"`, and
+`createRoot` otherwise (the SPA fallback shell served for login, cart, unknown URLs, the 404 page and
+the dev server). A DOM snapshot is not React server output, so before capture the prerender reads
+React's fiber tree on `#root` and writes what React's server renderer would have written: `<!--$-->` …
+`<!--/$-->` around every `<Suspense>` boundary and `<!-- -->` between adjacent text nodes. A boundary
+whose lazy chunk has not arrived keeps its HTML on screen and hydrates when the chunk lands; a
+mismatch re-renders only that boundary. The snapshot must equal a visitor's first render:
+`utils/hydration.js` gives `isHydrating()` (true for the first page, false after the first
+navigation) for state the prerender captured after an effect (footer sections shown, page loader
+hidden, empty cart, the blog post body), and `IS_PRERENDER` (the prerender's user agent) stops
+timer-driven UI (rotating reviews, the floating contact button) so it is captured in its first state.
+Theme C's hero fit (`typography.js`, scope "all") is measured at 360 and 430 px in a separate tab and
+shipped as a phone-only CSS fallback for the inline `--lt-fit-size`, so a phone does not paint the
+1280 px size first; `fit()` turns transitions off while it measures (a reduced-motion transition
+made a refit read the old size). Known gap: the FAQ answers on three event-based pages nest `<div>` inside `<p>`
+(invalid HTML the parser rewrites), so they cannot hydrate: the prerender detects a block element
+inside `<p>` and leaves such a page unstamped, so it keeps its HTML for crawlers and renders from
+scratch as before.
+**Preview origin (lt.40, with Vite 8):** Vite 8's preload helper writes absolute hrefs
+(`http://localhost:4183/assets/…`) into the `<link rel="stylesheet">` / `modulepreload` tags it adds
+for lazy chunks; Vite 7 wrote `/assets/…`. The prerender rewrites the preview origin to `/` on every
+captured page (`stripPreviewOrigin`), otherwise production pages would link their CSS from localhost
+and the enforced CSP would block it.
+
+**Tags (#475).** GTM `GTM-K77S87GP`, the Google tag (`G-6PM135PT7Y`, with `AW-16532822973` as a
+second destination) and the Meta Pixel `803152188692328` keep their IDs and commands, queued inline
+in `index.html` at once; only their scripts are fetched later: on the first pointerdown, keydown,
+touchstart or scroll, or `requestIdleCallback` after `load` (3 s timeout), whichever is first. Same
+origins as before, so the CSP needs no change.
+
+**Firebase on demand (#476).** No public-page module imports Firebase statically. The Navbar loads
+it only when `utils/storedSignIn.js` finds a stored Firebase sign-in (IndexedDB
+`firebaseLocalStorageDb`, read without creating it) or on `lt-auth-change`; `ProCheckoutModal` is a
+lazy wrapper around `ProCheckoutModalBody`; `ProtectedRoute` is lazy; the Google redirect is finished
+at start-up only when `googleSignIn.js` marked the session before leaving.. Because start-up no longer
+initialises the Firebase app, every module gets Auth and Firestore through `utils/firebase.js`
+(`getFirebaseAuth()`, `getFirebaseDb()`), never a bare `getAuth()`; the checkout modal and
+`registerUser.js` were changed to match. `settleGoogleRedirect` clears the return mark only when this
+load came back with it, so a mark set during a slow settle is not lost.
+
 ## Hosting and Firestore cost (#431, #432, #433, #435, 2026-12-06)
 
 **Why.** November: 25 GB of Hosting downloads (10 GB free) and about 420k Firestore reads a weekday
@@ -3797,6 +3844,70 @@ and re-read, not how much data there is.
 One policy for the website and the Portal, as a Firebase Hosting header on `**` (`firebase.json`,
 `firebase.qa.json`; Hosting adds it to the Portal's Cloud Run responses too). It ships as
 `Content-Security-Policy-Report-Only` with `report-uri` and `report-to` → `POST /api/public/csp-report`, a
-public, log-only sink (per-IP limit, 16 KB, URLs reduced to origin + path). Enforcement is a later,
-separate change after a week of production reports. The mobile apps load their bundled Portal and are not
-covered. Rules for adding origins: `docs/agents/security.md` §6a.
+public, log-only sink (per-IP limit, 16 KB, URLs reduced to origin + path). The mobile apps load their
+bundled Portal and are not covered. Rules for adding origins: `docs/agents/security.md` §6a.
+
+**Enforced from 2026-12-29 (#423).** After 17 days of report-only data (11,638 reports) the header is
+`Content-Security-Policy`; `report-uri` / `report-to` stay, so blocked requests are still logged
+(`disposition: enforce`). The policy lists the hosts the builds really call: the website's API base
+(`legal-terminus-web.web.app`, `legal-terminus-qa.web.app`) and the Portal's production API Cloud Run URL,
+because those builds use absolute API URLs rather than the same-origin `/api` rewrite. Both environments'
+hosts are in both files, so the files stay identical. Public CDNs (the `/tools/*.html` PDF tools) are
+allowed by library path, not by host. `'unsafe-eval'` is not allowed.
+The two Meta Conversions API Gateway hosts seen in the reports
+(`mpc2-prod-21-is5qnl632q-uc.a.run.app`, `e5-cce25cf3b4a5476fbb3aaa2312efbe1a.ecs.us-east-2.on.aws`) are
+deliberately left out and stay blocked, because their owner is unknown (decision for lt.40); the Meta pixel
+itself still loads and reports to `www.facebook.com`.
+
+## Runtime service accounts and Secret Manager (#415, 2026-12-29)
+
+**Before:** all four Cloud Run services ran as the default compute account
+(`576889424515-compute@…`, **Editor** on the project), and the API carried a key of
+`firebase-adminsdk-fbsvc` (also Editor) plus the Razorpay and Gmail secrets as plain
+environment variables, copied from GitHub secrets on every deploy. Anyone who could
+read the service's configuration could read them, and code running in either service
+could do anything in the project.
+
+**After:** each service runs as its own account with only what its code calls, the
+API has no key, and its secrets are Secret Manager references readable by that one
+account. Set up by `scripts/ops/415-hardening.sh`, run by a project Owner (an Editor
+cannot change IAM); the deploy workflows pass `--service-account` and `--set-secrets`.
+
+| Service | Runtime account | Roles (scope) | Why |
+|---|---|---|---|
+| `legal-terminus-api` | `lt-api-run` | `roles/datastore.user` (project, condition: database `(default)` only) | Firestore reads/writes |
+| | | `roles/firebaseauth.admin` (project) | `verifyIdToken`, create/update/delete users, custom claims, revoke tokens, password-reset and sign-in links |
+| | | `roles/storage.objectAdmin` (bucket `legal-terminus-web.firebasestorage.app`) | documents, invoices, comment images, storage report |
+| | | `roles/iam.serviceAccountTokenCreator` (on `lt-api-run` itself) | signed upload URLs (documents, invoices) are signed by IAM `signBlob` now that there is no key |
+| | | `roles/secretmanager.secretAccessor` (secrets `lt-razorpay-key-secret`, `lt-razorpay-webhook-secret`, `lt-gmail-app-password`) | resolved by Cloud Run when a revision starts |
+| `legal-terminus-api-qa` | `lt-api-qa-run` | the same, with database `qa-data`, bucket `legal-terminus-web-qa`, secrets `lt-qa-razorpay-key-secret`, `lt-qa-razorpay-webhook-secret` | QA sends no email, so no Gmail secret |
+| `legal-terminal-portal`, `legal-terminus-portal-qa` | `lt-portal-run`, `lt-portal-qa-run` | **none** | `Portal/server.js` only serves the built files; the browser talks to Firebase and the API itself |
+
+The deploy login (`github-actions-qa`, workload identity) gets
+`roles/iam.serviceAccountUser` on each of the four accounts, so it can deploy services
+as them. Not needed by any service: logging (Cloud Run collects stdout without a role),
+Artifact Registry (the Cloud Run service agent pulls images), Cloud Scheduler (the
+scheduler calls the API with its own `lt-scheduler` token, verified against Google's
+public keys).
+
+- **Firebase Auth cannot be narrowed** below the project: QA shares the project's
+  sign-in accounts by design (`docs/qa-environment.md`).
+- **The QA API cannot touch the live database or bucket**, and the reverse, which the
+  shared Editor account allowed.
+- **Rotating a secret:** add a version in Secret Manager, then redeploy (the services
+  read `:latest` when a revision starts). The GitHub secrets that carried these values
+  are no longer read, and are deleted in the cleanup step.
+- **The key's fallback stays in code** (`credentialSource`): with both
+  `FIREBASE_PRIVATE_KEY` and `FIREBASE_CLIENT_EMAIL` set, the key is used. That is local
+  development, and the rollback (the previous revision still has the key).
+- **Order:** Owner runs the script for QA → the PR merges → the QA deploy moves QA →
+  checked on QA → Owner runs the production part → release tag. A release tag before
+  the production part fails at `gcloud run deploy` (the account does not exist) and
+  leaves the running revision serving.
+- **Left for after production is verified** (commented in the script, by hand): disable
+  then delete the `firebase-adminsdk-fbsvc` key, delete the unused GitHub secrets, take
+  Editor off the default compute account (Cloud Build has used it — `scripts/deploy-qa.sh`),
+  and narrow `github-actions-qa`'s project-wide `iam.serviceAccountUser`.
+- `scripts/deploy-qa.sh` (the old hand deploy) still writes the key from `backend/.env`;
+  it is superseded by `deploy-qa.yml` and not changed here.
+

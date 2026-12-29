@@ -54,6 +54,11 @@ env:
   QA_BUCKET: legal-terminus-web-qa
   QA_TEST_DOMAINS: legalterminus.test
   GAR_REPO: legal-terminus-qa
+  # #415: each Cloud Run service runs as its own service account, with only the
+  # roles it needs (scripts/ops/415-hardening.sh, run by a project Owner). Not the
+  # default compute account, which holds Editor on the whole project.
+  API_RUNTIME_SA: lt-api-qa-run@legal-terminus-web.iam.gserviceaccount.com
+  PORTAL_RUNTIME_SA: lt-portal-qa-run@legal-terminus-web.iam.gserviceaccount.com
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
@@ -126,7 +131,7 @@ jobs:
       # ── Authenticate ────────────────────────────────────────────────────────
       - name: 🔐 Authenticate to Google Cloud
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ secrets.QA_WIF_PROVIDER }}
           service_account: ${{ secrets.QA_WIF_SERVICE_ACCOUNT }}
@@ -185,17 +190,19 @@ jobs:
             --set-env-vars="EMAIL_DISABLED=true" \
             --set-env-vars="PAYMENT_GATEWAY=simulated" \
             --set-env-vars="RAZORPAY_KEY_ID=${{ secrets.QA_RAZORPAY_KEY_ID }}" \
-            --set-env-vars="RAZORPAY_KEY_SECRET=${{ secrets.QA_RAZORPAY_KEY_SECRET }}" \
-            --set-env-vars="RAZORPAY_WEBHOOK_SECRET=${{ secrets.QA_RAZORPAY_WEBHOOK_SECRET }}" \
             --set-env-vars="FIREBASE_PROJECT_ID=${{ secrets.BACKEND_FIREBASE_PROJECT_ID }}" \
-            --set-env-vars="FIREBASE_PRIVATE_KEY_ID=${{ secrets.BACKEND_FIREBASE_PRIVATE_KEY_ID }}" \
-            --set-env-vars="FIREBASE_CLIENT_EMAIL=${{ secrets.BACKEND_FIREBASE_CLIENT_EMAIL }}" \
-            --set-env-vars="FIREBASE_CLIENT_ID=${{ secrets.BACKEND_FIREBASE_CLIENT_ID }}" \
-            --set-env-vars="FIREBASE_CLIENT_CERT_URL=${{ secrets.BACKEND_FIREBASE_CLIENT_CERT_URL }}" \
-            --set-env-vars="^||^FIREBASE_PRIVATE_KEY=${{ secrets.BACKEND_FIREBASE_PRIVATE_KEY }}" \
+            --service-account=${{ env.API_RUNTIME_SA }} \
+            --set-secrets="RAZORPAY_KEY_SECRET=lt-qa-razorpay-key-secret:latest,RAZORPAY_WEBHOOK_SECRET=lt-qa-razorpay-webhook-secret:latest" \
             --set-env-vars="FRONTEND_URL=${{ env.QA_SITE_URL }}" \
             --set-env-vars="BASE_URL=${{ env.QA_SITE_URL }}" \
             --project=${{ secrets.FIREBASE_QA_PROJECT_ID }}
+
+          # #415: no service-account key any more. The API signs in to Firebase,
+          # Firestore and Storage as API_RUNTIME_SA (Application Default
+          # Credentials), and the Razorpay secrets come from Secret Manager, read
+          # by that account alone when the revision starts. A secret is rotated
+          # by adding a version in Secret Manager and redeploying — the GitHub
+          # secrets QA_RAZORPAY_KEY_SECRET / _WEBHOOK_SECRET are no longer read.
 
           # Get Backend service URL for payment redirects
           BACKEND_URL=$(gcloud run services describe ${{ env.SERVICE_NAME }} \
@@ -252,6 +259,7 @@ jobs:
         run: |
           gcloud run deploy ${{ env.PORTAL_SERVICE_NAME }} \
             --image=${{ env.REGION }}-docker.pkg.dev/${{ secrets.FIREBASE_QA_PROJECT_ID }}/${{ env.GAR_REPO }}/portal-qa:${{ github.sha }} \
+            --service-account=${{ env.PORTAL_RUNTIME_SA }} \
             --region=${{ env.REGION }} \
             --platform=managed \
             --port=8080 \
@@ -334,11 +342,13 @@ jobs:
         # Idempotent: unchanged rules are not re-released. Without --force an index
         # that exists only in the database is reported, never deleted.
         # Runs whenever this run deploys anything (a release tag deploys all three).
-        # firebase-tools is pinned to a major: multi-database support is what keeps the
-        # QA run on qa-data.
+        # firebase-tools is pinned to an exact 15.x (#471): major 15 because multi-database
+        # support is what keeps the QA run on qa-data; exact so a deploy job holding GCP
+        # credentials never pulls an unreviewed release. Dependabot does not track a
+        # version in a run: line, so bump every firebase-tools@ in .github/workflows by hand.
         if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.portal == 'true' || steps.changes.outputs.frontend == 'true'
         run: |
-          npm install -g firebase-tools@15
+          npm install -g firebase-tools@15.40.0 --ignore-scripts
           ACCESS_TOKEN=$(gcloud auth print-access-token)
           firebase deploy --only firestore:rules,firestore:indexes --config firebase.qa.json \
             --project=${{ secrets.FIREBASE_QA_PROJECT_ID }} \
@@ -346,7 +356,7 @@ jobs:
 
       - name: 🔥 Install Firebase CLI
         if: steps.changes.outputs.frontend == 'true'
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@15.40.0 --ignore-scripts
 
       - name: 🌐 Deploy Frontend to Firebase Hosting
         if: steps.changes.outputs.frontend == 'true'

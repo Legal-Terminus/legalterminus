@@ -8751,3 +8751,157 @@ Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all
 - Left on purpose: MobileApp `tar` / `glob` / `minimatch` (19 high, 5 medium, dev only, under `@capacitor/cli` 8) clear only with `@capacitor/cli` 9.2.0, so they go with Capacitor 9 (#422). Backend `minimatch` under `nodemon` (dev) stays.
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `vite build`. `npm audit`: 0 critical/high in Portal, Frontend and backend.
 - User-visible: no.
+
+### Dependency batch: Dependabot #454, #458–#465 (2026-12-29, no issue — weekly maintenance) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+
+Branch `chore/deps-2026-12-29`. One PR in place of nine Dependabot PRs; five of them touch `Frontend/package.json` and its lockfile.
+- **Actions and images:** #458 `softprops/action-gh-release` 3.1.0, #460 `google-github-actions/auth` 3.1.0, #459 new `node` image digest in `Dockerfile` and `Portal.Dockerfile`.
+- **#461** minor-and-patch group (21 updates in Frontend, MobileApp, Portal, backend) and **#465** backend `domutils` 4.1.2, which clears the backend's one high production advisory (6 domutils DoS advisories).
+- **Frontend majors.** Conflicts in `Frontend/package.json` took the higher of each; the lockfile was regenerated with `npm install --package-lock-only`.
+  - **#454 `vite` 7.3.8 → 8.4.4** (Rolldown + Oxc). Oxc follows the JSX spec and rejects a bare `>` in JSX text, so twelve of them in four LLP pages became `&gt;` (renders the same). `build.rollupOptions.output.manualChunks`, `minify: 'terser'` and the prerender's `preview()` call work unchanged; `@vitejs/plugin-react` 5.2.0 accepts Vite 8.
+  - **#462 `@emailjs/browser` 5:** listed in `package.json` but imported nowhere in `Frontend/`; no code change.
+  - **#464 `framer-motion` 15:** the APIs used (`motion`, `useSpring`, `useTransform`, `useMotionValue`) are unchanged; no code change.
+  - **#463 `eslint` 10 (dev):** the flat config already uses `defineConfig` from `eslint/config`; no change. `npm run lint` still fails as it did on `main` (55 problems, all pre-existing React Compiler / unused-var findings; `main` had 61); none is new.
+- Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `npm run build` with prerender 152/152 routes (QA config); MobileApp `npm ci` and `npm test` 6/6 (no build script). `npm audit --omit=dev`: 0 in all four folders (backend was 1 high).
+- User-visible: no.
+
+### Supply chain: lockfile installs in the Docker images; firebase-tools pinned (2026-12-29, #470 #471) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+
+Branch `chore/supply-chain-470-471`. Found in the December supply-chain check (#425).
+- **#470 Portal image.** The runtime stage no longer writes its own `package.json` and runs `npm install`.
+  The static server's dependencies (express 4.22.3, compression 1.8.2, same majors as before) are in
+  `Portal/server/package.json` + `package-lock.json`; `Portal.Dockerfile` copies both and runs
+  `npm ci --omit=dev --ignore-scripts`. `/Portal/server` added to `.github/dependabot.yml`.
+- **#470 backend image.** `Dockerfile` runs `npm ci --omit=dev --ignore-scripts`. The only install scripts
+  in the tree are `@firebase/util`, `protobufjs` and `fsevents` (macOS); none is needed at runtime.
+  `sharp` 0.35 has no install script and uses its prebuilt `@img/sharp-linuxmusl-*` packages.
+- **#471.** Every `npm install -g firebase-tools` in `deploy-qa.yml`, `deploy-production.yml` and
+  `deploy-website-content.yml` is now `firebase-tools@15.40.0 --ignore-scripts` (latest 15.x; major 15
+  kept for multi-database support). Dependabot does not see versions in a `run:` line: bump by hand.
+- Checks: Docker was not available on the developer Mac, so the image steps were run by hand in temporary
+  copies on Node 26: Portal runtime `npm ci` + `node server.js` serves `index.html` gzip-compressed and
+  `/health`; backend `npm ci --omit=dev --ignore-scripts` + `node backend/src/server.js` (dummy
+  credentials) answers `/health` 200; a `package.json`/lockfile mismatch fails `npm ci`;
+  `firebase-tools@15.40.0` installed with `--ignore-scripts` runs `firebase --version`.
+- Risks / open items: the images themselves (alpine, musl `sharp`) are first built by the next QA deploy.
+- User-visible: no.
+
+### Dedicated runtime service accounts and Secret Manager (2026-12-29, #415) 🔄 In the lt.40 release PR (branch `release/lt-40`); Owner script QA part done
+
+Branch `chore/security-hardening-415`. Recommender findings: all four Cloud Run services ran as the default
+compute account (Editor), the API carried a service-account key and its passwords as plain env vars.
+Design and role table: `architecture.md`, "Runtime service accounts and Secret Manager (#415, 2026-12-29)".
+- **Owner script** `scripts/ops/415-hardening.sh qa | production | verify`: creates `lt-api-run`,
+  `lt-portal-run`, `lt-api-qa-run`, `lt-portal-qa-run`; grants the API accounts Firestore (own database only,
+  IAM condition), Firebase Auth admin, `storage.objectAdmin` on their own bucket, `serviceAccountTokenCreator`
+  on themselves (signed upload URLs); the portal accounts nothing. Copies `RAZORPAY_KEY_SECRET`,
+  `RAZORPAY_WEBHOOK_SECRET` and (production) `GMAIL_APP_PASSWORD` from the running service into Secret Manager
+  without printing them, `secretAccessor` per secret to that service's account; `serviceAccountUser` on the four
+  accounts for the deploy login. Idempotent; deletes nothing; rollback and post-release cleanup are commented.
+- **Workflows:** `deploy-qa.yml` and `deploy-production.yml` deploy with `--service-account` and
+  `--set-secrets`; the five key variables (`FIREBASE_PRIVATE_KEY`, `_ID`, `CLIENT_EMAIL`, `CLIENT_ID`,
+  `CLIENT_CERT_URL`) are no longer passed. Other env vars unchanged.
+- **Backend:** `config/firebaseCredential.js` — Application Default Credentials unless a full key is in the
+  environment (local `.env`, rollback revision). Startup log names the mode (`credential: adc|key`).
+- Order: Owner runs `qa` → merge → QA deploy and checks → Owner runs `production` → release tag → cleanup by hand
+  (disable/delete the `firebase-adminsdk-fbsvc` key, delete unused GitHub secrets, Editor off the compute account).
+- Tests: backend `npm test` 730/730 (new: firebaseCredential ×3). `scripts/ops/415-hardening.sh verify` run
+  read-only against the project (2026-12-29): all four services on the compute account, no new accounts or secrets yet.
+- Risks / open items: the ADC path (signBlob for signed URLs, Auth admin without a key) is proven only by the QA
+  deploy; a release tag before the Owner's production part fails the deploy (the running revision keeps serving);
+  the key may also sit in developers' `backend/.env` — check before deleting it; Cloud Build last ran as the compute
+  account, so removing its Editor needs a check. User-visible: no.
+
+### Content-Security-Policy enforced on website and Portal (2026-12-29, #423) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+
+Branch `fix/csp-enforce-2026-12-29`. Follows the report-only release (lt.36, 12 Dec).
+- **Reports reviewed:** Cloud Logging `jsonPayload.csp.directive:*`, 12–29 Dec: 11,638 reports (production
+  11,515, QA 123), every one `disposition: report`. No browser-extension noise at all.
+- **Legitimate, added** (both files, identical policy):
+  - `connect-src`: the Portal's production API `https://legal-terminus-api-ehmeeqnkdq-em.a.run.app` (8,806 —
+    every signed-in Portal page), the website's API base `https://legal-terminus-web.web.app` (1,110 —
+    prices, contact, register) and `https://legal-terminus-qa.web.app` (90, QA site opened on its
+    `firebaseapp.com` host); Google Ads `https://www.googleadservices.com` (305) and
+    `https://www.google.co.in` (108, `ads/ga-audiences`); `https://apis.google.com` (6, Firebase Auth gapi).
+  - `script-src`: the PDF tools' CDN libraries by path — cdnjs `pdf.js`, `pdf-lib`, `jszip`, `jspdf`; unpkg
+    `pdf-lib@1.17.1`, `@pdf-lib/fontkit@1.1.1`; jsdelivr `pdf-lib@1.17.1` (405 together). Scripts carry SRI.
+  - `frame-src`: `https://legalterminus.com` (Firebase Auth iframe when the site is opened on `www.`) and
+    `https://legal-terminus-qa.web.app` (same on QA's `firebaseapp.com` host) — 3.
+- **Not added:** Meta pixel config posting to `mpc2-prod-21-is5qnl632q-uc.a.run.app/events` (782) and
+  `e5-….ecs.us-east-2.on.aws/events` (12) — not Meta-owned hosts. **Decision (lt.40, 2026-12-30): blocked**, because their owner is unknown; a comment next to `connect-src` in both Hosting files says so.
+  `eval` (3, GTM / fbevents) and `wasm-eval` (2) — too rare to justify `'unsafe-eval'`. 6 reports of origins
+  the policy already allows (doubleclick, www.google.com, connect.facebook.net) — browser noise.
+- Header renamed to `Content-Security-Policy` in `firebase.json` and `firebase.qa.json`; `report-uri` and
+  `report-to` kept. `docs/agents/security.md` §6a and `architecture.md` updated.
+- Verified: JSON valid; Frontend and Portal build; built sites served locally with the new header, headless
+  Chromium on home, contact, a service enquiry page, blog, three PDF tools (PDF.js worker parses a PDF) and
+  Portal sign-in: 0 violations (the old policy, enforced, gives 9 on the same pages).
+- Risks / open items: signed-in Portal flows, Razorpay checkout, Google/Apple sign-in and EmailJS sending
+  were not exercised locally — the QA checklist in the PR covers them. A new GTM tag or a change of the
+  Portal API URL now needs a policy change first. User-visible: no (unless something is blocked).
+
+### Website page speed: hydrate the prerender, defer tag scripts, lighter home page (2026-12-29, #474, #475, #476) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+
+From the December page-speed check (#425): every public page failed LCP and CLS on phones. **Why no
+new epic:** follow-up of "Hosting and Firestore cost" above (#433, #435), same site, same kind of
+work. Branch `perf/website-speed-2026-12-29`. Design: `architecture.md`, "Website: hydrated
+prerender, deferred tags, Firebase on demand".
+- **#474 hydrate:** `main.jsx` hydrates the prerendered HTML (`hydrateRoot`) instead of rebuilding
+  it; the fallback shell (login, cart, 404, dev) still renders from scratch. `prerender.mjs` writes
+  React's Suspense and text markers into the snapshot from the fiber tree, so the HTML hydrates.
+  Mismatches found by opening all 152 prerendered routes in Chromium and fixed: footer sections and
+  the About page sections (shown 500 ms after mount), the page loader (visible for 100 ms after
+  mount), the cart count (localStorage), the blog post body (loaded in an effect), the floating
+  contact button and the rotating reviews (timers, now still while prerendering), and Theme C's
+  hero fit (1280 px size painted on phones; also `typography.js` measured a refit through the
+  reduced-motion transition and left the blog heading overflowing). Footer logo: WebP at the same
+  proportions (15 KiB, was a 130 KiB PNG) with width/height; a navigation's loading gap holds the
+  footer below the fold. Left: three event-based pages whose FAQ answers nest `<div>` in `<p>`
+  are detected by the prerender and render from scratch as before (not hydrated).
+- **#475 tags:** GTM, the Google tag (GA4 + Ads) and the Meta Pixel keep their IDs; commands are
+  queued at once, scripts load on first interaction or browser idle after load (3 s at most). No
+  duplicate tag existed (one gtag loader, Ads is its second destination). No new CSP origin.
+- **#476 home:** client logos load only once their section is within 800 px of the screen
+  (`loading` lazy → eager; plain lazy left empty tiles scrolling into the strip). The doubled list
+  stays: the marquee scrolls by `scrollLeft` and wraps at half the width, and the copies are the same
+  files, fetched once. Testimonial and About images `loading="lazy"`, `decoding="async"`.
+  Firebase no longer loads on public pages: Navbar loads it only with a stored sign-in, the
+  checkout modal body and `ProtectedRoute` are lazy, the Google redirect is finished only on the
+  return from Google. Home requests 324 → 68. Start-up no longer initialises Firebase, so the
+  checkout modal and `registerUser.js` now use `getFirebaseAuth()` instead of a bare `getAuth()`
+  (found by the e2e suite: Buy Now crashed the page); the Google return mark is cleared only by the
+  load that came back with it.
+- Lighthouse mobile, local build with `firebase.json`'s headers, median of 3, run before/after in
+  turn: home LCP 15.2 → 3.4 s, CLS 1.08 → 0.02; GST page 18.6 → 2.2 s, 1.00 → 0.02; blog 10.2 →
+  4.0 s, 1.04 → 0; post 12.0 → 3.9 s, 1.04 → 0; contact 14.0 → 1.8 s, 1.04 → 0. Home transfer
+  3.7 → 1.5 MB. TBT did not improve (hydration and the tags still run in its window; noisy).
+- Risks / open items: GA4, Ads and Meta page views to be confirmed in their consoles on QA; the
+  cart/checkout modal now fetches its code on first open. Blog posts whose featured image has no
+  dimensions still shift (29 of 73 posts over 0.1, up to about 0.23, in a headless check). Not done: self-hosting the five
+  `randomuser.me` portraits. User-visible: no.
+
+### Release lt.40: one maintenance build of #468, #470/#471, #473, #469 and #477 (2026-12-30) 🔄 PR open — merging deploys QA
+
+Branch `release/lt-40` from `main` (`e8e6beaa`); the five branches merged in order with `--no-ff`, so each
+history stays: #468 dependencies, `chore/supply-chain-470-471` (no PR), #473 runtime service accounts, #469 CSP
+enforce, #477 page speed. Fixes #470, #471, #474, #475, #476, #415 (after production), refs #423; replaces
+Dependabot #454, #458–#465.
+- **Conflicts:** only `epics.md` (every entry kept) and `architecture.md` (#469's "Enforced" paragraph and #473's
+  service-account section, both kept). Lockfiles merged without conflict; `npm install --package-lock-only` in
+  each of the five packages changed nothing.
+- **CSP decision:** the two Meta Conversions API Gateway hosts (`mpc2-prod-21-is5qnl632q-uc.a.run.app`,
+  `e5-cce25cf3b4a5476fbb3aaa2312efbe1a.ecs.us-east-2.on.aws`) stay out of `connect-src` and are blocked, because
+  their owner is unknown. A `//` comment above the header in `firebase.json` / `firebase.qa.json` says so
+  (firebase-tools reads both as CJSON; checked that the parsed policy is unchanged).
+- **Found in the combination and fixed:** with Vite 8 (#468) the prerender (#477) captured the preload helper's
+  absolute `http://localhost:4183/assets/…` links into all 153 pages, which the enforced CSP blocked (23 violations
+  on home). `prerender.mjs` now rewrites the preview origin to `/` (`architecture.md`, #474 section).
+- Checks: backend 730/730; Portal `npm run build` + 8/8; Frontend build with prerender 152/152 + 404; MobileApp 6/6;
+  lint no worse than `main` (Frontend 54 vs 61, no new file/rule pair; Portal 3 vs 3); `npm audit --omit=dev` 0 in
+  backend, Portal, Portal/server, Frontend and MobileApp (`main`: backend 1 high); Hosting emulator with the enforced
+  policy, headless Chromium on home, GST registration, a blog post and contact: 0 violations, GTM, gtag, fbevents
+  and the GA4 collect call load without interaction; no code refers to `FIREBASE_QA_SERVICE_ACCOUNT_JSON` or
+  `FIREBASE_SERVICE_ACCOUNT_LEGAL_TERMINUS_WEB`.
+- Before the production deploy: the Owner runs `scripts/ops/415-hardening.sh production`. `docs/releases/SYNC.md`
+  row comes with the release tag.
+- Risks / open items: the QA checklists of #469, #473 and #477 (in the PR). User-visible: no.

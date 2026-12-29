@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { THEME_C } from "../../utils/theme";
+import { isHydrating } from "../../utils/hydration";
 
 // Import testimonial components lazily to avoid blocking page load
 const PvtltdTestimonial = React.lazy(() =>
@@ -69,7 +70,9 @@ const isBlogPost = (pathname) => /^\/blog\/.+/.test(pathname);
  */
 function LazyServiceFooterSections() {
   const { pathname } = useLocation();
-  const [shouldRender, setShouldRender] = useState(false);
+  // #474: the prerendered HTML already holds these sections; hydrate them in
+  // place rather than removing them and adding them back 500 ms later.
+  const [shouldRender, setShouldRender] = useState(isHydrating);
   const containerRef = useRef(null);
 
   // Check if this is a service page. Under Theme C, Home carries the same

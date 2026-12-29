@@ -5,7 +5,7 @@ steps:
   - name: gcr.io/cloud-builders/docker
     args: ['build', '-t', '${_REPO}/backend-qa:${_TAG}', '-f', 'Dockerfile', '.']
   - name: gcr.io/cloud-builders/docker
-    # Portal.Dockerfile writes files with a heredoc, which needs BuildKit.
+    # Portal.Dockerfile uses the dockerfile:1 syntax directive; BuildKit reads it.
     env: ['DOCKER_BUILDKIT=1']
     args:
       - build

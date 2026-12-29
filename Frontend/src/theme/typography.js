@@ -75,9 +75,14 @@ function reset(line) {
  * unwrappable headline sticking out of a phone screen while the refit is pending.
  */
 function fit(lines, box, minPx, scope) {
+  // #474: no transition while measuring. Under prefers-reduced-motion theme.css
+  // shortens every transition to a near-zero duration, which still is one: right
+  // after reset() the line reported its OLD fitted size, so a refit (font load,
+  // rotate) judged it to fit, dropped the size and left it overflowing.
+  lines.forEach((l) => l.style.setProperty("transition", "none"));
   lines.forEach(reset);
   const avail = contentWidth(box);
-  if (avail <= 0) return;
+  if (avail <= 0) { lines.forEach((l) => l.style.removeProperty("transition")); return; }
   // measure each line unwrapped (inline, only for the length of this function)
   lines.forEach((l) => l.style.setProperty("white-space", "nowrap"));
   let scale = 1;
@@ -87,7 +92,7 @@ function fit(lines, box, minPx, scope) {
     if (w > 0) scale = Math.min(scale, avail / w);
     base = Math.min(base, parseFloat(getComputedStyle(l).fontSize));
   }
-  lines.forEach((l) => l.style.removeProperty("white-space"));
+  lines.forEach((l) => { l.style.removeProperty("white-space"); l.style.removeProperty("transition"); });
   if (scale >= 1) { lines.forEach((l) => l.setAttribute("data-lt-line", scope)); return; }
   const size = Math.floor(base * scale * 0.985 * 10) / 10;
   if (size < minPx) return;                     // cannot fit legibly: let it wrap

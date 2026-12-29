@@ -2,7 +2,7 @@
 # digest so a re-tagged upstream image cannot change what ships. Keep in step
 # with `node-version` in .github/workflows and the repo-root .nvmrc — CI and
 # local development must build and test on the version the containers run.
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 WORKDIR /app
 
@@ -16,8 +16,14 @@ WORKDIR /app
 # Install backend deps at /app (not /app/backend) so node_modules sits at
 # /app/node_modules — reachable by Node's upward resolution from BOTH
 # /app/backend/src/* and /app/shared/* (the shared modules import `xstate`).
+# npm ci installs exactly backend/package-lock.json and fails if it disagrees with
+# package.json. --ignore-scripts: the only install scripts in the tree are
+# @firebase/util (postinstall config file), protobufjs (version check) and
+# fsevents (macOS only); none is needed at runtime. sharp ships prebuilt
+# @img/sharp-linuxmusl-* binaries as optional dependencies and has no install
+# script (#470).
 COPY backend/package*.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 
 COPY backend/src ./backend/src
 COPY backend/uploads ./backend/uploads

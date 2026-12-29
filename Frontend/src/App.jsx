@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect } from "react";
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { BrowserRouter as Router, Routes, Route, useLocation, useNavigationType } from "react-router-dom";
 import SeoHead from "./Components/SeoHead/SeoHead";
 import "./App.css";
@@ -9,12 +9,14 @@ import CompanyRegBottomBar from "./Components/CompanyRegBottomBar/CompanyRegBott
 import RouteLoaderWrapper from "./Components/PageLoader/RouteLoaderWrapper";
 import FloatIcon from "./Components/FloatIcon/FloatIcon";
 import LazyServiceFooterSections from "./Components/LazyServiceFooterSections/LazyServiceFooterSections";
-import ProtectedRoute from "./Components/ProtectedRoute/ProtectedRoute";
 // Eager-loaded (not lazy) so its hero is in the DOM the instant we navigate —
 // this prevents the empty-route gap where the footer would sit at the top and
 // the browser would scroll-anchor down to it.
 import PdfTools from "./Pages/PdfTools/PdfTools";
+import { endHydration } from "./utils/hydration";
 
+// #476: lazy, so its Firebase import stays out of the public pages' bundle.
+const ProtectedRoute = lazy(() => import("./Components/ProtectedRoute/ProtectedRoute"));
 const MyProfile = lazy(() => import("./Pages/MyProfile/MyProfile"));
 const PaymentResult = lazy(() => import("./Pages/PaymentResult/PaymentResult"));
 const Cart = lazy(() => import("./Pages/Cart/Cart"));
@@ -204,6 +206,21 @@ function ScrollManager() {
   return null;
 }
 
+// #474: the first page hydrates prerendered HTML (utils/hydration.js); once the
+// visitor moves to another page, components start from their usual defaults.
+function HydrationEnd() {
+  const { pathname } = useLocation();
+  const first = useRef(pathname);
+  useEffect(() => {
+    if (pathname !== first.current) endHydration();
+  }, [pathname]);
+  return null;
+}
+
+// #474: while a page's chunk loads after a navigation, hold the footer below the
+// fold instead of letting it jump up and then be pushed down again.
+const ROUTE_FALLBACK_STYLE = { minHeight: "100vh" };
+
 // Routes that render as standalone landing pages (no global navbar / footer)
 const STANDALONE_LANDING_ROUTES = [
   "/companyregistration-in-odisha",
@@ -230,10 +247,11 @@ function App() {
       {/* #175: head-only SEO metadata (title/meta/canonical) — renders no DOM. */}
       <SeoHead />
       <ScrollManager />
+      <HydrationEnd />
       <ConditionalNavbar />
 
       <RouteLoaderWrapper>
-        <Suspense fallback={null}>
+        <Suspense fallback={<div style={ROUTE_FALLBACK_STYLE} />}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
