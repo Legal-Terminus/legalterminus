@@ -169,7 +169,7 @@ jobs:
 
       - name: 🌐 Deploy website to QA hosting
         run: |
-          npm install -g firebase-tools
+          npm install -g firebase-tools@15.40.0 --ignore-scripts
           ACCESS_TOKEN=$(gcloud auth print-access-token)
           set +e
           # firebase.qa.json names the QA hosting site, so this cannot release to the live one.
@@ -235,7 +235,7 @@ jobs:
 
       - name: 🌐 Deploy website to production hosting
         run: |
-          npm install -g firebase-tools
+          npm install -g firebase-tools@15.40.0 --ignore-scripts
           ACCESS_TOKEN=$(gcloud auth print-access-token)
           set +e
           # firebase.json is the live site. --only hosting: no rules, no indexes.

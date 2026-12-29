@@ -8764,3 +8764,24 @@ Branch `chore/deps-2026-12-29`. One PR in place of nine Dependabot PRs; five of 
   - **#463 `eslint` 10 (dev):** the flat config already uses `defineConfig` from `eslint/config`; no change. `npm run lint` still fails as it did on `main` (55 problems, all pre-existing React Compiler / unused-var findings; `main` had 61); none is new.
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `npm run build` with prerender 152/152 routes (QA config); MobileApp `npm ci` and `npm test` 6/6 (no build script). `npm audit --omit=dev`: 0 in all four folders (backend was 1 high).
 - User-visible: no.
+
+### Supply chain: lockfile installs in the Docker images; firebase-tools pinned (2026-12-29, #470 #471)
+
+Branch `chore/supply-chain-470-471`. Found in the December supply-chain check (#425).
+- **#470 Portal image.** The runtime stage no longer writes its own `package.json` and runs `npm install`.
+  The static server's dependencies (express 4.22.3, compression 1.8.2, same majors as before) are in
+  `Portal/server/package.json` + `package-lock.json`; `Portal.Dockerfile` copies both and runs
+  `npm ci --omit=dev --ignore-scripts`. `/Portal/server` added to `.github/dependabot.yml`.
+- **#470 backend image.** `Dockerfile` runs `npm ci --omit=dev --ignore-scripts`. The only install scripts
+  in the tree are `@firebase/util`, `protobufjs` and `fsevents` (macOS); none is needed at runtime.
+  `sharp` 0.35 has no install script and uses its prebuilt `@img/sharp-linuxmusl-*` packages.
+- **#471.** Every `npm install -g firebase-tools` in `deploy-qa.yml`, `deploy-production.yml` and
+  `deploy-website-content.yml` is now `firebase-tools@15.40.0 --ignore-scripts` (latest 15.x; major 15
+  kept for multi-database support). Dependabot does not see versions in a `run:` line: bump by hand.
+- Checks: Docker was not available on the developer Mac, so the image steps were run by hand in temporary
+  copies on Node 26: Portal runtime `npm ci` + `node server.js` serves `index.html` gzip-compressed and
+  `/health`; backend `npm ci --omit=dev --ignore-scripts` + `node backend/src/server.js` (dummy
+  credentials) answers `/health` 200; a `package.json`/lockfile mismatch fails `npm ci`;
+  `firebase-tools@15.40.0` installed with `--ignore-scripts` runs `firebase --version`.
+- Risks / open items: the images themselves (alpine, musl `sharp`) are first built by the next QA deploy.
+- User-visible: no.
