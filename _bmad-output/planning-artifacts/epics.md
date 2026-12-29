@@ -8751,3 +8751,16 @@ Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all
 - Left on purpose: MobileApp `tar` / `glob` / `minimatch` (19 high, 5 medium, dev only, under `@capacitor/cli` 8) clear only with `@capacitor/cli` 9.2.0, so they go with Capacitor 9 (#422). Backend `minimatch` under `nodemon` (dev) stays.
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `vite build`. `npm audit`: 0 critical/high in Portal, Frontend and backend.
 - User-visible: no.
+
+### Dependency batch: Dependabot #454, #458–#465 (2026-12-29, no issue — weekly maintenance) 🔄 In PR, merge with the end-of-maintenance QA pass
+
+Branch `chore/deps-2026-12-29`. One PR in place of nine Dependabot PRs; five of them touch `Frontend/package.json` and its lockfile.
+- **Actions and images:** #458 `softprops/action-gh-release` 3.1.0, #460 `google-github-actions/auth` 3.1.0, #459 new `node` image digest in `Dockerfile` and `Portal.Dockerfile`.
+- **#461** minor-and-patch group (21 updates in Frontend, MobileApp, Portal, backend) and **#465** backend `domutils` 4.1.2, which clears the backend's one high production advisory (6 domutils DoS advisories).
+- **Frontend majors.** Conflicts in `Frontend/package.json` took the higher of each; the lockfile was regenerated with `npm install --package-lock-only`.
+  - **#454 `vite` 7.3.8 → 8.4.4** (Rolldown + Oxc). Oxc follows the JSX spec and rejects a bare `>` in JSX text, so twelve of them in four LLP pages became `&gt;` (renders the same). `build.rollupOptions.output.manualChunks`, `minify: 'terser'` and the prerender's `preview()` call work unchanged; `@vitejs/plugin-react` 5.2.0 accepts Vite 8.
+  - **#462 `@emailjs/browser` 5:** listed in `package.json` but imported nowhere in `Frontend/`; no code change.
+  - **#464 `framer-motion` 15:** the APIs used (`motion`, `useSpring`, `useTransform`, `useMotionValue`) are unchanged; no code change.
+  - **#463 `eslint` 10 (dev):** the flat config already uses `defineConfig` from `eslint/config`; no change. `npm run lint` still fails as it did on `main` (55 problems, all pre-existing React Compiler / unused-var findings; `main` had 61); none is new.
+- Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `npm run build` with prerender 152/152 routes (QA config); MobileApp `npm ci` and `npm test` 6/6 (no build script). `npm audit --omit=dev`: 0 in all four folders (backend was 1 high).
+- User-visible: no.
