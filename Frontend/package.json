@@ -39,7 +39,7 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
     "terser": "^5.46.2",
-    "vite": "^7.3.8"
+    "vite": "^8.4.4"
   },
   "overrides": {
     "@grpc/grpc-js": "^1.14.7"
