@@ -3759,6 +3759,11 @@ made a refit read the old size). Known gap: the FAQ answers on three event-based
 (invalid HTML the parser rewrites), so they cannot hydrate: the prerender detects a block element
 inside `<p>` and leaves such a page unstamped, so it keeps its HTML for crawlers and renders from
 scratch as before.
+**Preview origin (lt.40, with Vite 8):** Vite 8's preload helper writes absolute hrefs
+(`http://localhost:4183/assets/…`) into the `<link rel="stylesheet">` / `modulepreload` tags it adds
+for lazy chunks; Vite 7 wrote `/assets/…`. The prerender rewrites the preview origin to `/` on every
+captured page (`stripPreviewOrigin`), otherwise production pages would link their CSS from localhost
+and the enforced CSP would block it.
 
 **Tags (#475).** GTM `GTM-K77S87GP`, the Google tag (`G-6PM135PT7Y`, with `AW-16532822973` as a
 second destination) and the Meta Pixel `803152188692328` keep their IDs and commands, queued inline

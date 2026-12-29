@@ -27,6 +27,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const PORT = 4183;                 // uncommon port: avoids clashing with dev servers
+
+// Vite 8's preload helper writes ABSOLUTE hrefs into the <link rel="stylesheet">
+// and <link rel="modulepreload"> tags it adds for lazy chunks, so a snapshot
+// would ship http://localhost:4183/assets/... to production: the stylesheets
+// fail to load and the enforced CSP blocks them (lt.40). Vite 7 wrote "/assets/...".
+// Every captured page goes through this before it is written.
+const PREVIEW_ORIGIN = `http://localhost:${PORT}`;
+const stripPreviewOrigin = (html) => html.replaceAll(`${PREVIEW_ORIGIN}/`, '/');
 const NAV_TIMEOUT = 45_000;
 const CONCURRENCY = 4;             // parallel pages; keeps a full run to ~1-2 min
 
@@ -264,7 +272,7 @@ async function snapshot(context, route) {
     if (marked.fallbacks) return { route, ok: false, reason: `${marked.fallbacks} Suspense boundary(ies) still loading` };
     if (marked.invalidNesting) console.log(`[prerender] ${route}: block element inside <p>; served for crawlers, not hydrated`);
 
-    const html = await page.content();
+    const html = stripPreviewOrigin(await page.content());
 
     // Guard against capturing a blank shell — that would be WORSE than no
     // prerender, because it would serve crawlers an empty page as if it were real.
@@ -368,7 +376,7 @@ async function main() {
           .querySelectorAll('script[src^="https://connect.facebook.net/"]')
           .forEach((el) => el.remove());
       });
-      await writeFile(path.join(DIST, '404.html'), await page.content(), 'utf8');
+      await writeFile(path.join(DIST, '404.html'), stripPreviewOrigin(await page.content()), 'utf8');
       console.log('[prerender] 404.html written');
     } catch (err) {
       console.error('[prerender] could not snapshot 404.html:', err.message.split('\n')[0]);
