@@ -8785,3 +8785,29 @@ Branch `chore/supply-chain-470-471`. Found in the December supply-chain check (#
   `firebase-tools@15.40.0` installed with `--ignore-scripts` runs `firebase --version`.
 - Risks / open items: the images themselves (alpine, musl `sharp`) are first built by the next QA deploy.
 - User-visible: no.
+
+### Dedicated runtime service accounts and Secret Manager (2026-12-29, #415) 🔄 PR open — waits for the Owner script (QA part)
+
+Branch `chore/security-hardening-415`. Recommender findings: all four Cloud Run services ran as the default
+compute account (Editor), the API carried a service-account key and its passwords as plain env vars.
+Design and role table: `architecture.md`, "Runtime service accounts and Secret Manager (#415, 2026-12-29)".
+- **Owner script** `scripts/ops/415-hardening.sh qa | production | verify`: creates `lt-api-run`,
+  `lt-portal-run`, `lt-api-qa-run`, `lt-portal-qa-run`; grants the API accounts Firestore (own database only,
+  IAM condition), Firebase Auth admin, `storage.objectAdmin` on their own bucket, `serviceAccountTokenCreator`
+  on themselves (signed upload URLs); the portal accounts nothing. Copies `RAZORPAY_KEY_SECRET`,
+  `RAZORPAY_WEBHOOK_SECRET` and (production) `GMAIL_APP_PASSWORD` from the running service into Secret Manager
+  without printing them, `secretAccessor` per secret to that service's account; `serviceAccountUser` on the four
+  accounts for the deploy login. Idempotent; deletes nothing; rollback and post-release cleanup are commented.
+- **Workflows:** `deploy-qa.yml` and `deploy-production.yml` deploy with `--service-account` and
+  `--set-secrets`; the five key variables (`FIREBASE_PRIVATE_KEY`, `_ID`, `CLIENT_EMAIL`, `CLIENT_ID`,
+  `CLIENT_CERT_URL`) are no longer passed. Other env vars unchanged.
+- **Backend:** `config/firebaseCredential.js` — Application Default Credentials unless a full key is in the
+  environment (local `.env`, rollback revision). Startup log names the mode (`credential: adc|key`).
+- Order: Owner runs `qa` → merge → QA deploy and checks → Owner runs `production` → release tag → cleanup by hand
+  (disable/delete the `firebase-adminsdk-fbsvc` key, delete unused GitHub secrets, Editor off the compute account).
+- Tests: backend `npm test` 730/730 (new: firebaseCredential ×3). `scripts/ops/415-hardening.sh verify` run
+  read-only against the project (2026-12-29): all four services on the compute account, no new accounts or secrets yet.
+- Risks / open items: the ADC path (signBlob for signed URLs, Auth admin without a key) is proven only by the QA
+  deploy; a release tag before the Owner's production part fails the deploy (the running revision keeps serving);
+  the key may also sit in developers' `backend/.env` — check before deleting it; Cloud Build last ran as the compute
+  account, so removing its Editor needs a check. User-visible: no.

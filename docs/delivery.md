@@ -79,6 +79,26 @@ database, so data set up on QA is **not** in production.
 Android by the "Deploy to Production" run with `build_android`, iOS from Xcode. Both are QA
 builds unless asked for production. See `docs/mobile-release.md`.
 
+## Secrets and the accounts the services run as
+
+Since #415 (2026-12-29), set up once by a project Owner with `scripts/ops/415-hardening.sh`:
+
+- Each Cloud Run service runs as **its own service account** — `lt-api-run`,
+  `lt-portal-run`, `lt-api-qa-run`, `lt-portal-qa-run` — with only the roles its code
+  needs. The deploy workflows pass `--service-account`; the role table is in
+  `architecture.md`, "Runtime service accounts and Secret Manager (#415)".
+- The API has **no service-account key**: it signs in as its own account.
+- `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` and (production) `GMAIL_APP_PASSWORD`
+  come from **Secret Manager** (`--set-secrets`), readable by that service's account only.
+  To change one: add a new version in Secret Manager, then deploy (QA: merge or run
+  "Deploy to QA"; production: the next release). Updating the old GitHub secret does
+  nothing any more.
+- Other settings stay `--set-env-vars` in the workflow; one added in the console is lost
+  at the next deploy.
+- A new secret: the Owner creates it in Secret Manager and grants `secretAccessor` to
+  that service's account only; the workflow adds it to `--set-secrets`, which replaces
+  the whole list like `--set-env-vars` does.
+
 ## What QA is
 
 A second deployment inside the live project, with its own database and files but
