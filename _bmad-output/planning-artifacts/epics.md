@@ -8751,3 +8751,31 @@ Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all
 - Left on purpose: MobileApp `tar` / `glob` / `minimatch` (19 high, 5 medium, dev only, under `@capacitor/cli` 8) clear only with `@capacitor/cli` 9.2.0, so they go with Capacitor 9 (#422). Backend `minimatch` under `nodemon` (dev) stays.
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `vite build`. `npm audit`: 0 critical/high in Portal, Frontend and backend.
 - User-visible: no.
+
+### Content-Security-Policy enforced on website and Portal (2026-12-29, #423) 🔄 PR open — QA at the end-of-maintenance pass
+
+Branch `fix/csp-enforce-2026-12-29`. Follows the report-only release (lt.36, 12 Dec).
+- **Reports reviewed:** Cloud Logging `jsonPayload.csp.directive:*`, 12–29 Dec: 11,638 reports (production
+  11,515, QA 123), every one `disposition: report`. No browser-extension noise at all.
+- **Legitimate, added** (both files, identical policy):
+  - `connect-src`: the Portal's production API `https://legal-terminus-api-ehmeeqnkdq-em.a.run.app` (8,806 —
+    every signed-in Portal page), the website's API base `https://legal-terminus-web.web.app` (1,110 —
+    prices, contact, register) and `https://legal-terminus-qa.web.app` (90, QA site opened on its
+    `firebaseapp.com` host); Google Ads `https://www.googleadservices.com` (305) and
+    `https://www.google.co.in` (108, `ads/ga-audiences`); `https://apis.google.com` (6, Firebase Auth gapi).
+  - `script-src`: the PDF tools' CDN libraries by path — cdnjs `pdf.js`, `pdf-lib`, `jszip`, `jspdf`; unpkg
+    `pdf-lib@1.17.1`, `@pdf-lib/fontkit@1.1.1`; jsdelivr `pdf-lib@1.17.1` (405 together). Scripts carry SRI.
+  - `frame-src`: `https://legalterminus.com` (Firebase Auth iframe when the site is opened on `www.`) and
+    `https://legal-terminus-qa.web.app` (same on QA's `firebaseapp.com` host) — 3.
+- **Not added:** Meta pixel config posting to `mpc2-prod-21-is5qnl632q-uc.a.run.app/events` (782) and
+  `e5-….ecs.us-east-2.on.aws/events` (12) — not Meta-owned hosts; needs the owner's word on who runs them.
+  `eval` (3, GTM / fbevents) and `wasm-eval` (2) — too rare to justify `'unsafe-eval'`. 6 reports of origins
+  the policy already allows (doubleclick, www.google.com, connect.facebook.net) — browser noise.
+- Header renamed to `Content-Security-Policy` in `firebase.json` and `firebase.qa.json`; `report-uri` and
+  `report-to` kept. `docs/agents/security.md` §6a and `architecture.md` updated.
+- Verified: JSON valid; Frontend and Portal build; built sites served locally with the new header, headless
+  Chromium on home, contact, a service enquiry page, blog, three PDF tools (PDF.js worker parses a PDF) and
+  Portal sign-in: 0 violations (the old policy, enforced, gives 9 on the same pages).
+- Risks / open items: signed-in Portal flows, Razorpay checkout, Google/Apple sign-in and EmailJS sending
+  were not exercised locally — the QA checklist in the PR covers them. A new GTM tag or a change of the
+  Portal API URL now needs a policy change first. User-visible: no (unless something is blocked).
