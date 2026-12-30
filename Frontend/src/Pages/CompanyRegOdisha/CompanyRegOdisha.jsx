@@ -18,8 +18,8 @@ const CroFAQ = React.lazy(() => import('../../Components/CroFAQ/CroFAQ'))
 const CompanyRegOdisha = () => {
   return (
     <div className="cro-page">
-      {/* Christmas offer strip (hides itself after 31 Dec 2026) */}
-      <ChristmasOfferBanner service="Company" price="₹3,999" targetId="cro-terms" />
+      {/* New Year offer strip (hides itself after 10 Jan 2027) */}
+      <ChristmasOfferBanner service="Company" price="₹3,999" targetId="cro-consult-form" />
 
       <div className="cro-page-hero">
         <CroBreadcrum />

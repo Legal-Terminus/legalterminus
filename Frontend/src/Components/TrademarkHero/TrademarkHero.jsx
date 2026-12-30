@@ -118,7 +118,7 @@ const TrademarkHero = () => {
         </div>
 
         {/* ---------------- RIGHT (FORM) ---------------- */}
-        <div className="crh-form-col">
+        <div className="crh-form-col" id="tm-consult-form">
           <ConsultationForm
             source="trademark-application"
             subtitle="Book your free consultation — our trademark expert calls you back."
