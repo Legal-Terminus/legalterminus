@@ -8752,7 +8752,7 @@ Branch `chore/deps-2026-12-19`. One PR in place of three Dependabot PRs that all
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `vite build`. `npm audit`: 0 critical/high in Portal, Frontend and backend.
 - User-visible: no.
 
-### Dependency batch: Dependabot #454, #458–#465 (2026-12-29, no issue — weekly maintenance) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+### Dependency batch: Dependabot #454, #458–#465 (2026-12-29, no issue — weekly maintenance) ✅ Released v1.6.0-lt.40
 
 Branch `chore/deps-2026-12-29`. One PR in place of nine Dependabot PRs; five of them touch `Frontend/package.json` and its lockfile.
 - **Actions and images:** #458 `softprops/action-gh-release` 3.1.0, #460 `google-github-actions/auth` 3.1.0, #459 new `node` image digest in `Dockerfile` and `Portal.Dockerfile`.
@@ -8765,7 +8765,7 @@ Branch `chore/deps-2026-12-29`. One PR in place of nine Dependabot PRs; five of 
 - Checks: backend `npm test` 727/727; Portal `npm run build` and `npm test` 8/8; Frontend `npm run build` with prerender 152/152 routes (QA config); MobileApp `npm ci` and `npm test` 6/6 (no build script). `npm audit --omit=dev`: 0 in all four folders (backend was 1 high).
 - User-visible: no.
 
-### Supply chain: lockfile installs in the Docker images; firebase-tools pinned (2026-12-29, #470 #471) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+### Supply chain: lockfile installs in the Docker images; firebase-tools pinned (2026-12-29, #470 #471) ✅ Released v1.6.0-lt.40
 
 Branch `chore/supply-chain-470-471`. Found in the December supply-chain check (#425).
 - **#470 Portal image.** The runtime stage no longer writes its own `package.json` and runs `npm install`.
@@ -8786,7 +8786,7 @@ Branch `chore/supply-chain-470-471`. Found in the December supply-chain check (#
 - Risks / open items: the images themselves (alpine, musl `sharp`) are first built by the next QA deploy.
 - User-visible: no.
 
-### Dedicated runtime service accounts and Secret Manager (2026-12-29, #415) 🔄 In the lt.40 release PR (branch `release/lt-40`); Owner script QA part done
+### Dedicated runtime service accounts and Secret Manager (2026-12-29, #415) ✅ Released v1.6.0-lt.40
 
 Branch `chore/security-hardening-415`. Recommender findings: all four Cloud Run services ran as the default
 compute account (Editor), the API carried a service-account key and its passwords as plain env vars.
@@ -8812,7 +8812,7 @@ Design and role table: `architecture.md`, "Runtime service accounts and Secret M
   the key may also sit in developers' `backend/.env` — check before deleting it; Cloud Build last ran as the compute
   account, so removing its Editor needs a check. User-visible: no.
 
-### Content-Security-Policy enforced on website and Portal (2026-12-29, #423) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+### Content-Security-Policy enforced on website and Portal (2026-12-29, #423) ✅ Released v1.6.0-lt.40
 
 Branch `fix/csp-enforce-2026-12-29`. Follows the report-only release (lt.36, 12 Dec).
 - **Reports reviewed:** Cloud Logging `jsonPayload.csp.directive:*`, 12–29 Dec: 11,638 reports (production
@@ -8840,7 +8840,7 @@ Branch `fix/csp-enforce-2026-12-29`. Follows the report-only release (lt.36, 12 
   were not exercised locally — the QA checklist in the PR covers them. A new GTM tag or a change of the
   Portal API URL now needs a policy change first. User-visible: no (unless something is blocked).
 
-### Website page speed: hydrate the prerender, defer tag scripts, lighter home page (2026-12-29, #474, #475, #476) 🔄 In the lt.40 release PR (branch `release/lt-40`)
+### Website page speed: hydrate the prerender, defer tag scripts, lighter home page (2026-12-29, #474, #475, #476) ✅ Released v1.6.0-lt.40
 
 From the December page-speed check (#425): every public page failed LCP and CLS on phones. **Why no
 new epic:** follow-up of "Hosting and Firestore cost" above (#433, #435), same site, same kind of
@@ -8880,7 +8880,7 @@ prerender, deferred tags, Firebase on demand".
   dimensions still shift (29 of 73 posts over 0.1, up to about 0.23, in a headless check). Not done: self-hosting the five
   `randomuser.me` portraits. User-visible: no.
 
-### Release lt.40: one maintenance build of #468, #470/#471, #473, #469 and #477 (2026-12-30) 🔄 PR open — merging deploys QA
+### Release lt.40: one maintenance build of #468, #470/#471, #473, #469 and #477 (2026-12-30) ✅ Released v1.6.0-lt.40
 
 Branch `release/lt-40` from `main` (`e8e6beaa`); the five branches merged in order with `--no-ff`, so each
 history stays: #468 dependencies, `chore/supply-chain-470-471` (no PR), #473 runtime service accounts, #469 CSP
@@ -8905,3 +8905,14 @@ Dependabot #454, #458–#465.
 - Before the production deploy: the Owner runs `scripts/ops/415-hardening.sh production`. `docs/releases/SYNC.md`
   row comes with the release tag.
 - Risks / open items: the QA checklists of #469, #473 and #477 (in the PR). User-visible: no.
+- **Released 2026-12-30:** PR #478 merged as `2d4c6fcd` (QA results: PR comment 8201075988); tag
+  `v1.6.0-lt.40`; Deploy to Production run 52695143068 succeeded. API runs as `lt-api-run`
+  (`legal-terminus-api-01283-j7p`), Portal as `lt-portal-run` (`legal-terminal-portal-00678-tbk`); secrets from
+  Secret Manager, no Firebase private key (ADC). Logs after deploy: 481 requests, 0 5xx, 6 emails sent, an order
+  created, no permission errors. Owner checked production by hand: website, Portal sign-in, upload/download,
+  password reset email, contact form, mobile app. Closed #415, #470, #471, #474, #475, #476.
+- Still open after release: the #415 cleanup (retire the `firebase-adminsdk` key, the old plain env vars and the
+  default compute account's use; owner's go-ahead); the Owner removes the three temporary IAM roles from the admin
+  login around 6 Jan 2027. The few `disposition: report` connect-src reports for the API `run.app` address after the
+  deploy all came from one Portal tab opened before it, still under the old lt.36 report-only header (which did not
+  list that address); the live `/portal/` response carries only the enforced header, which does. No follow-up needed.
