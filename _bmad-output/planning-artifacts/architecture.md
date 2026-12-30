@@ -3910,4 +3910,11 @@ public keys).
   and narrow `github-actions-qa`'s project-wide `iam.serviceAccountUser`.
 - `scripts/deploy-qa.sh` (the old hand deploy) still writes the key from `backend/.env`;
   it is superseded by `deploy-qa.yml` and not changed here.
+- **Production since v1.6.0-lt.40 (2026-12-30):** the production deploy (run 52695143068,
+  tag on `2d4c6fcd`) moved both live services onto their runtime accounts — the API as
+  `lt-api-run` (revision `legal-terminus-api-01283-j7p`), the Portal as `lt-portal-run`
+  (`legal-terminal-portal-00678-tbk`). Razorpay and Gmail secrets resolve from Secret
+  Manager, and no Firebase private key is set (ADC). After the deploy: 481 requests,
+  0 5xx, emails sent, an order created, no permission errors. The cleanup step above is
+  still pending and needs the owner's go-ahead.
 
